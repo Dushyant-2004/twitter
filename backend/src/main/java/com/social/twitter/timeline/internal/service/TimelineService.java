@@ -1,16 +1,13 @@
 package com.social.twitter.timeline.internal.service;
 
 import com.social.twitter.connections.ConnectionService;
-import com.social.twitter.connections.internal.entity.ConnectionEntity;
 import com.social.twitter.posting.posts.PostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 @Slf4j

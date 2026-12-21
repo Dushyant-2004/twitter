@@ -7,7 +7,6 @@ import com.social.twitter.authentication.internal.entity.UpdatedUser;
 import com.social.twitter.authentication.internal.entity.User;
 import com.social.twitter.authentication.internal.repository.RoleRepository;
 import com.social.twitter.authentication.internal.repository.UserRepository;
-import com.social.twitter.orchestration.OrchestrationService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;

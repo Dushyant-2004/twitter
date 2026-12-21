@@ -3,7 +3,6 @@ package com.social.twitter.posting.bookmarks.internal.service;
 import com.social.twitter.posting.bookmarks.BookmarkService;
 import com.social.twitter.posting.bookmarks.internal.entity.BookmarkEntity;
 import com.social.twitter.posting.bookmarks.internal.repository.BookmarkRepository;
-import com.social.twitter.posting.likes.internal.entity.LikeEntity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 

@@ -3,7 +3,6 @@ package com.social.twitter.timeline.internal.controller;
 import com.social.twitter.authentication.UserService;
 import com.social.twitter.posting.posts.PostService;
 import com.social.twitter.posting.posts.dto.PostDTO;
-import com.social.twitter.posting.posts.internal.entity.PostEntity;
 import com.social.twitter.timeline.internal.entity.SearchResult;
 import com.social.twitter.timeline.internal.service.TimelineService;
 import lombok.RequiredArgsConstructor;
