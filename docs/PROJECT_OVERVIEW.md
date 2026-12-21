@@ -58,9 +58,8 @@ Not implemented (or only partially wired):
 | Routing | `react-router-dom` ^7.6.3 |
 | Server state | `@tanstack/react-query` ^5.83.0 (+ devtools) |
 | HTTP | `axios` ^1.10.0, all calls use `withCredentials: true` |
-| WebSocket | `stompjs` ^2.3.3 over native `WebSocket`; `sockjs` is a dependency but not used |
+| WebSocket | `stompjs` ^2.3.3 over native `WebSocket` |
 | UI / rich content | MUI, `lucide-react`, `@heroicons/react`, `react-toastify`, `emoji-picker-react`, `quill`, `react-easy-crop`, `@giphy/*`, `date-fns`, `dayjs`, `moment` |
-| Unused/build artifacts | `jwt-decode`, `stomp-client`, `net` are declared but no auth token logic uses `jwt-decode` |
 
 ### Database
 
@@ -200,7 +199,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
   - `PostController` (`/post`): `addPost` (`@Valid PostEntity`), `addMedia` (`NewPostMediaEntity` wrapper), `getUsersPosts`, `deletePost`, `getPostByPostId`, `getRepliesToPost`, `getPostIDs`, `getPostResults`, `deletePostsOfUser`.
   - `QuoteRetweetController` (`/quote`): `getQuotedCount`, `getQuotedPosts`.
   - `PostServiceImpl`: saves post and creates mention/quote/reply notifications; post queries; deletes Cloudinary media for URLs containing `res.cloudinary` then media rows and post; timeline page uses `PageRequest` sorted by `createdAt desc` and maps via `PostMapper`.
-  - Entities: `PostEntity` (`posts`), `PostMediaEntity` (`post_media`), legacy unused `NewPostEntity`, `NewPostMediaEntity` (used by `/post/addMedia`), enums `PostTypeEnum` (`ORIGINAL`, `REPLY`, `RETWEET`, `QUOTE`), `PostVisibilityEnum` (`PUBLIC`, `PRIVATE`, `FOLLOWERS`), `PostMediaEnum` (`IMAGE`, `VIDEO`, `GIF`).
+  - Entities: `PostEntity` (`posts`), `PostMediaEntity` (`post_media`), `NewPostMediaEntity` (used by `/post/addMedia`), enums `PostTypeEnum` (`ORIGINAL`, `REPLY`, `RETWEET`, `QUOTE`), `PostVisibilityEnum` (`PUBLIC`, `PRIVATE`, `FOLLOWERS`), `PostMediaEnum` (`IMAGE`, `VIDEO`, `GIF`).
   - DTOs: `PostDTO`, `PostMediaDTO`, `PostMapper`.
 - `posting.likes`:
   - `LikeController` (`/like`): add, get by id, list by post, liked posts by user, likes count, delete by post+user, likes by user.
@@ -219,7 +218,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 
 ### timeline
 - `TimelineController` (`/timeline`): `generate` delegates to `PostService#getPostsForTimeline(page, size)`; `generateFollowSuggestions` (uses `TimelineService#getFollowees`, which actually calls `getUserFollowers`, then asks `UserService#getSuggestionsForFollowers`); `getSearchResult` returns `SearchResult(userIds, postIds)`.
-- `TimelineService`: `generatePosts(userId)` exists but is not used by the controller; `getFollowees` delegates to `ConnectionService#getUserFollowers`.
+- `TimelineService`: `getFollowees` delegates to `ConnectionService#getUserFollowers`.
 - `SearchResult` record/class under `timeline.internal.entity`.
 
 ### orchestration
@@ -313,7 +312,7 @@ No message broker (Kafka/RabbitMQ), Redis, email, or Feign clients are present. 
 - **N+1 / client fan-out**: timeline maps each post's lazy `mediaList`; `LikeServiceImpl#getLikedPostEntityByUserId` re-queries each post; `BookmarkController#getPostEntityBasedOnBookmarks` loops; frontend `PostCard` issues count queries per post and `SearchPage` fetches each user/post individually.
 - **User entity exposure**: `GET /user/getUserByUserId` returns the full `User` JPA entity, including `password` (BCrypt hash) and role; `updateUserProfile` also returns `User`.
 - **Config**: `application.properties` sets `server.servlet.session.cookie.same-site=none` and `secure=true`, which requires HTTPS in browsers; local HTTP dev may not send/store the cookie properly depending on browser behavior (**Unverified**). Logging is set to DEBUG for `org.springframework.web` and `org.springframework.security`.
-- **Removed unused imports**: compilation was verified with `mvnw -o -DskipTests compile` after cleaning unused Java imports.
+- **Removed unused imports and logging cleanup**: unused Java imports were removed, all `System.out.println` diagnostics were replaced with SLF4J logging, and unused `NewPostEntity`, `TimelineService#generatePosts`, `useGenerateTimeline`, and unused frontend dependencies were removed. Backend compile and frontend typecheck were verified.
 
 ## 13. README inconsistencies
 

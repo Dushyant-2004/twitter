@@ -77,7 +77,7 @@ public class NotificationServiceImpl implements NotificationService {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete notification {}", notificationId, e);
             return "failure";
         }
     }

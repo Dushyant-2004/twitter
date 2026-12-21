@@ -14,7 +14,7 @@ import ConnectionPage from "@pages/ConnectionPage";
 import PostViewerPage from "@pages/PostViewerPage";
 import BookmarksPage from "@pages/BookmarksPage";
 import NotificationPage from "@pages/NotificationPage";
-import { connectSocket} from "@socket/SocketClient";
+import { connectSocket, disconnectSocket } from "@socket/SocketClient";
 import subscribeToNotifications from "@socket/SocketClient";
 import SearchPage from "@pages/SearchPage";
 import QuoteRetweetPage from "./pages/QuoteRetweetPage";
@@ -27,14 +27,15 @@ function App() {
   const {session, isLoading } = useAuth();
   const authUser = session.user;
   useEffect(()=> {
-    if (authUser) {
-      connectSocket(() => {
-        console.log(`Subscribing to notifications for user ID: ${authUser.userId}`);
-        subscribeToNotifications(authUser.userId);
-      });
-    } else {
-      console.log("No authUser or token, skipping WebSocket connection");
-    }
+    if (!authUser) return;
+
+    connectSocket(() => {
+      subscribeToNotifications(authUser.userId);
+    });
+
+    return () => {
+      disconnectSocket();
+    };
   }, [authUser]);
   
 

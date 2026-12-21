@@ -3,6 +3,7 @@ package com.social.twitter.posting.bookmarks.internal.service;
 import com.social.twitter.posting.bookmarks.BookmarkService;
 import com.social.twitter.posting.bookmarks.internal.entity.BookmarkEntity;
 import com.social.twitter.posting.bookmarks.internal.repository.BookmarkRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
+@Slf4j
 public class BookmarkServiceImpl implements BookmarkService {
 
     @Autowired
@@ -33,7 +35,7 @@ public class BookmarkServiceImpl implements BookmarkService {
             }
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to remove bookmark for user {} on post {}", bookmarkedByUserId, bookmarkedPostId, e);
             return "failure";
         }
     }
@@ -54,12 +56,12 @@ public class BookmarkServiceImpl implements BookmarkService {
             List<BookmarkEntity> bookmarkEntities = getAllBookmarksDescendingOrder(userId);
             for (BookmarkEntity bookmarkEntity: bookmarkEntities){
                 String result = removeBookmark(userId, bookmarkEntity.getBookmarkedPost().getPostId());
-                System.out.println(result);
+                log.debug("Bookmark removal result for post {}: {}", bookmarkEntity.getBookmarkedPost().getPostId(), result);
             }
-            System.out.println("Deleted all bookmark entities.");
+            log.info("Deleted all bookmark entities for user {}", userId);
         }
         catch (Exception e){
-            System.out.println("Failed to delete bookmark entities.");
+            log.error("Failed to delete bookmark entities for user {}", userId, e);
         }
     }
 }

@@ -4,6 +4,7 @@ import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import com.social.twitter.media.MediaService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -13,6 +14,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class MediaServiceImpl implements MediaService {
 
     private final Cloudinary cloudinary;
@@ -21,7 +23,7 @@ public class MediaServiceImpl implements MediaService {
     @Override
     public String uploadFile(MultipartFile multipartFile) throws IOException {
         String contentType = multipartFile.getContentType();
-        System.out.println("Uploading file with content type: " + contentType);
+        log.debug("Uploading file with content type: {}", contentType);
 
         String resourceType = "auto"; // Let Cloudinary decide, works for both images and videos
 
@@ -60,6 +62,6 @@ public class MediaServiceImpl implements MediaService {
     public void deleteFile(String url) throws IOException {
         String publicID = extractPublicId(url);
         Map result = cloudinary.uploader().destroy(publicID, ObjectUtils.emptyMap());
-        System.out.println(result.toString());
+        log.debug("Cloudinary delete result: {}", result);
     }
 }

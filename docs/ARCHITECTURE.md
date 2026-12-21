@@ -102,7 +102,7 @@ flowchart TD
 
 Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"). Highlighted (red dashed) modules participate in boundary violations or cycles:
 
-- `authentication` ↔ `orchestration`: `authentication.internal.controller.UserController` → `orchestration.OrchestrationService`; `OrchestrationServiceImpl` injects `authentication.UserService` (unused field) → **cycle**.
+- `authentication` ↔ `orchestration`: `authentication.internal.controller.UserController` → `orchestration.OrchestrationService`. The unused `UserService` injection in `OrchestrationServiceImpl` was removed, but the internal controller still depends on orchestration.
 - `posting` submodule leaks:
   - `posting.likes.LikeServiceImpl` imports `posting.posts.internal.entity.PostEntity` and `posting.posts.internal.repository.PostRepository`.
   - `posting.likes.LikeEntity` imports `posting.posts.internal.entity.PostEntity`.
@@ -172,7 +172,6 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | `PostEntity` | `posts` row; enums `PostTypeEnum`, `PostVisibilityEnum`; `@CreationTimestamp`/`@UpdateTimestamp`; `@OneToMany` media/likes/bookmarks with cascade + orphan removal; likes/bookmarks `@JsonIgnore`; media `@JsonManagedReference` |
 | `PostMediaEntity` | `post_media` row; `@ManyToOne` `postEntity` with `@JsonBackReference` |
 | `NewPostMediaEntity` | Request body wrapper used by `/post/addMedia` |
-| `NewPostEntity` | Legacy unused class retained in source |
 | `PostRepository` | Derived queries and JPQL `countQuotes`; `findAllByOrderByCreatedAtDesc(Pageable)` |
 | `PostMapper` / `PostDTO` / `PostMediaDTO` | Map `PostEntity` and its media list to DTOs for `/timeline/generate` |
 
@@ -197,7 +196,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `TimelineController` | `/timeline/generate` calls `PostService#getPostsForTimeline(page, size)` directly; `/timeline/generateFollowSuggestions` calls `TimelineService#getFollowees` then `UserService#getSuggestionsForFollowers`; `/timeline/getSearchResult` combines `getUserSearchResult` and `getPostResults` into `SearchResult` |
-| `TimelineService` | `generatePosts(userId)` (unused by controller) calls `ConnectionService#getUserFollowees` then `PostService#getPostIds`; `getFollowees` calls `ConnectionService#getUserFollowers` |
+| `TimelineService` | `getFollowees` calls `ConnectionService#getUserFollowers` |
 | `SearchResult` | Holds `List<Long> users` and `List<Long> posts` |
 
 ### orchestration
@@ -205,7 +204,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `OrchestrationService` | Declares `deleteUserAccountAndLikesAndConnections(Long userId)` |
-| `OrchestrationServiceImpl` | Calls likes, bookmarks, connections bulk-delete methods; injects unused `UserService`; no `@Transactional` |
+| `OrchestrationServiceImpl` | Calls likes, bookmarks, connections bulk-delete methods; no `@Transactional` |
 
 ## 4. Request lifecycle
 
@@ -538,7 +537,7 @@ sequenceDiagram
 - Repository method `findAllByOrderByCreatedAtDesc(Pageable)` already encodes ordering; adding `Sort.by("createdAt").descending()` in `PageRequest` is redundant but harmless.
 - No filtering by followees, visibility, or privacy. All posts are in the timeline, including replies and quote retweets (they are rows in `posts`).
 - `PostMapper` calls `postEntity.getMediaList()` on each `PostEntity` inside a page mapping. With `open-in-view` default true, lazy loading happens per post → N+1 query pattern (one media query per post) when media lists are accessed.
-- Frontend HomePage uses `useGetTimeline` from `PostQueries.ts` as a `useInfiniteQuery`. Separately, `TimelineQueries.ts` has an unused `useGenerateTimeline` query hook that passes `userId` as the page parameter (a contract inconsistency; it is not referenced by pages).
+- Frontend HomePage uses `useGetTimeline` from `PostQueries.ts` as a `useInfiniteQuery`.
 - Frontend `HomePage` also fetches the current user's full likes list (`useGetPostLikesByUser`) and bookmarks list (`useGetUsersBookmarks`) to determine button state for every post.
 - `getNextPageParam` returns `undefined` when `lastPage.last === true`, else `lastPage.number + 1`; no explicit total count check.
 - Search (`/timeline/getSearchResult?input=`): user search uses `findByUsernameContainingIgnoreCaseOrNameContainingIgnoreCase`; post search uses `findByPostTextContainingIgnoreCase`. Backend returns ID lists only; frontend fetches every user and post by ID individually.

@@ -6,16 +6,17 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 
 ## 0. Changes applied after the initial audit
 
-The following items were addressed in this revision without modifying Java application code:
+Fully resolved findings (C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
 
 - **OpenFeign removal (documentation):** The unused OpenFeign mention was removed from `README.md`. No Feign dependency or client exists in the backend.
 - **MySQL notification pruning fixed:** MySQL cannot modify the table that invoked a trigger (ERROR 1442), so the old trigger was fundamentally invalid. Replaced `sql-scripts/make-notification-deleting-trigger.sql` with `sql-scripts/mysql/create-notification-pruning.sql`: a `prune_notifications` stored procedure plus hourly `prune_notifications_event` using `notification_time` (the old SQL referenced non-existent `created_at`). Requires MySQL Event Scheduler enabled (`SET GLOBAL event_scheduler = ON;`).
 - **NeonDB / PostgreSQL scripts added:** `sql-scripts/neon/` now contains PostgreSQL-compatible scripts (identity columns, `VARCHAR` + `CHECK` constraints for enums, `plpgsql` pruning trigger using `notification_time`, and a `combined.sql`). The original scripts moved to `sql-scripts/mysql/`.
 - **License fixed:** `README.md` badge and License section now agree on MIT, and a root `LICENSE` file (MIT, Copyright (c) 2026 Shashank Verma) was added.
 - **README corrected:** Removed OpenFeign claim; corrected Java version (17), Spring Boot version (4.0.6), database setup for both MySQL and NeonDB/PostgreSQL, added `REACT_WEBSITE_URL` setup, documented trigger/event behavior, and updated timeline/suggestion descriptions to match actual behavior.
-- **Unused Java imports removed earlier:** Six files cleaned; backend still compiles successfully (`BUILD SUCCESS`).
+- **Dead code and unused dependencies removed:** Deleted unused `NewPostEntity`; removed unused `TimelineService#generatePosts`, unused `UserService` field from `OrchestrationServiceImpl`, unused `useGenerateTimeline` hook, and unused frontend dependencies (`jwt-decode`, `sockjs`, `stomp-client`, `net`, `@types/sockjs-client`); removed noisy logs and added WebSocket cleanup in `frontend/src/App.tsx`.
+- **Structured logging:** Replaced all Java `System.out.println` diagnostics with SLF4J (`@Slf4j`) logging at appropriate levels and removed entity/payload debug printing. Removed unused imports earlier; backend compiles successfully (`BUILD SUCCESS`) and frontend typecheck passes.
 
-Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or left unmarked if still open. Unmarked findings remain as originally reported.
+Findings below are marked **[Partially resolved]** where some work was done; unmarked findings remain open as originally reported.
 
 ---
 
@@ -56,11 +57,11 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
   - `posting/likes/internal/service/LikeServiceImpl.java` imports `posting.posts.internal.entity.PostEntity`, `posting.posts.internal.repository.PostRepository`
   - `posting/likes/internal/entity/LikeEntity.java`, `posting/bookmarks/internal/entity/BookmarkEntity.java`, `posting/posts/internal/entity/PostEntity.java` cross-import each other's `internal.entity` classes
   - `posting/bookmarks/internal/controller/BookmarkController.java` imports `posting.posts.internal.entity.PostEntity`
-  - `authentication/internal/controller/UserController.java` imports `orchestration.OrchestrationService`; `orchestration/service/OrchestrationServiceImpl.java` injects `authentication.UserService` (and never uses it)
+  - `authentication/internal/controller/UserController.java` imports `orchestration.OrchestrationService` (the previously injected unused `authentication.UserService` in `OrchestrationServiceImpl` was removed)
   - `backend/src/test/java/com/social/twitter/ModularityTest.java`
-- **Actual problem:** Modules import other modules' `internal` packages, and `authentication` ↔ `orchestration` form a cycle. `ModularityTests.verifiesModularStructure` calls `ApplicationModules.of(TwitterApplication.class).verify()` and is expected to fail (test execution not run here; **Unverified** exact failure list). Public interfaces also expose internal entities, and named interfaces exist only for `posting` submodules and `timeline` allowed dependencies.
-- **Why it matters:** Boundary erosion defeats the purpose of the modulith, blocks safe refactoring, and fails the modularity test/CI gate. The cycle indicates orchestration logic depends on auth users while auth controllers depend on orchestration cleanup.
-- **Recommended solution:** Introduce module-owned DTOs/public query APIs (e.g., `PostQueryService`/`PostSummary`), move shared cross-domain relations to IDs or an explicit public `posting::dto`, remove cross-internal entity mappings (likes/bookmarks should reference post ID or consume a public post API). Remove the unused `UserService` field from `OrchestrationServiceImpl`; move account deletion orchestration to a top-level coordinator invoked outside `authentication`, or emit an event. Run `mvnw test` to confirm `ModularityTests` passes.
+- **Actual problem:** Modules import other modules' `internal` packages. The `authentication` ↔ `orchestration` cycle was created by an unused `UserService` injection in `OrchestrationServiceImpl`; that field was removed, but `UserController` still reaches into orchestration and the cross-internal imports remain. `ModularityTests.verifiesModularStructure` calls `ApplicationModules.of(TwitterApplication.class).verify()` and is expected to fail (test execution not run here; **Unverified** exact failure list). Public interfaces also expose internal entities, and named interfaces exist only for `posting` submodules and `timeline` allowed dependencies.
+- **Why it matters:** Boundary erosion defeats the purpose of the modulith, blocks safe refactoring, and fails the modularity test/CI gate. The one known cycle edge was removed, but authentication controllers still depend on orchestration cleanup logic.
+- **Recommended solution:** Introduce module-owned DTOs/public query APIs (e.g., `PostQueryService`/`PostSummary`), move shared cross-domain relations to IDs or an explicit public `posting::dto`, remove cross-internal entity mappings (likes/bookmarks should reference post ID or consume a public post API). Move account deletion orchestration to a top-level coordinator invoked outside `authentication`, or emit an event. Run `mvnw test` to confirm `ModularityTests` passes.
 - **Expected benefits:** Verifiable module boundaries, cycle-free dependency graph, easier extraction/refactoring.
 - **Potential regression risks:** JPA entity relationships across modules need careful migration (e.g., fetching post details for likes/bookmarks); changes touch serialized response shapes and queries.
 
@@ -78,9 +79,9 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 - **Severity:** High
 - **Category:** Architecture / Product functionality
 - **Relevant files/classes:** `posting/posts/internal/service/PostServiceImpl.java#getPostsForTimeline`, `posting/posts/internal/repository/PostRepository.java#findAllByOrderByCreatedAtDesc`, `timeline/internal/controller/TimelineController.java#generatePosts`, `frontend/src/api/query/PostQueries.ts#useGetTimeline`
-- **Actual problem:** The timeline endpoint executes `findAllByOrderByCreatedAtDesc(pageable)` and returns every post (including replies and quote retweets) regardless of who the user follows or the post's visibility (`PRIVATE`, `FOLLOWERS`). README claims a "Personalized timeline ... private likes" and follow-based suggestions, but no such filter exists. `TimelineService#generatePosts` contains follow-based logic but is unused.
+- **Actual problem:** The timeline endpoint executes `findAllByOrderByCreatedAtDesc(pageable)` and returns every post (including replies and quote retweets) regardless of who the user follows or the post's visibility (`PRIVATE`, `FOLLOWERS`). README claims a "Personalized timeline ... private likes" and follow-based suggestions, but no such filter exists; the timeline controller does not use the follow graph.
 - **Why it matters:** Private/followers-only semantics do not exist; user feeds are noisy; expected social graph behavior is absent. This also leaks posts marked private (though all posts are visible by design in current code).
-- **Recommended solution:** Implement a filtered query: posts by the authenticated user plus followees (join `connections`), filter `visibility` appropriately, exclude reply-only rows from main feed if desired, order by `createdAt desc`; derive user ID from principal. Decide whether `PostVisibilityEnum` is enforced. Remove or wire `TimelineService#generatePosts`.
+- **Recommended solution:** Implement a filtered query: posts by the authenticated user plus followees (join `connections`), filter `visibility` appropriately, exclude reply-only rows from main feed if desired, order by `createdAt desc`; derive user ID from principal. Decide whether `PostVisibilityEnum` is enforced.
 - **Expected benefits:** Correct personalized feed and privacy enforcement; aligns README claims with behavior.
 - **Potential regression risks:** Query complexity and pagination; existing users may see fewer posts; needs indexes on `posts(user_id, created_at)` and `connections(follower_id)`.
 
@@ -106,20 +107,6 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 - **Recommended solution:** `getUserFollowees` should use `connectionRepository.findAllByFollowerId(userId)` and map `followeeId`. `TimelineService#getFollowees` should call `getUserFollowees` (and verify `allowedDependencies`). Pass the actual followees to `getSuggestionsForFollowers`.
 - **Expected benefits:** Correct suggestions and follow state.
 - **Potential regression risks:** Suggestions output changes; verify frontend Layout handles empty arrays and refreshes after follow.
-
-### C-08 — Notification pruning trigger SQL references non-existent column **[Resolved]**
-- **Severity:** High (resolved)
-- **Category:** Database / Deployment
-- **Original files:** `sql-scripts/make-notification-deleting-trigger.sql`, `sql-scripts/create-notifications-table.sql`, `sql-scripts/combined.sql`
-- **Original problem:** Trigger `prune_notifications_after_insert` ordered the delete subquery by `created_at ASC`, but `notifications` has column `notification_time`, not `created_at`. Running the script (or `combined.sql`) fails during trigger creation/execution with an unknown column error. Additionally, MySQL does not allow a trigger to delete from the table that fired it (ERROR 1442: "Can't update table 'notifications' in stored function/trigger ..."), so a corrected column name alone would still not work in MySQL. App code does not prune notifications, so notifications grow unbounded if no DB-side pruning exists.
-- **Why it mattered:** Database setup failed partway; combined setup could appear successful while pruning was missing; notification table grows indefinitely. README claimed MySQL triggers were used.
-- **What was done:** Moved MySQL scripts to `sql-scripts/mysql/`. Replaced the invalid trigger with `sql-scripts/mysql/create-notification-pruning.sql`, which defines:
-  - stored procedure `prune_notifications()` that keeps all UNREAD notifications and at most 20 READ notifications per user, deleting the oldest READ rows ordered by `notification_time ASC`;
-  - hourly event `prune_notifications_event` calling that procedure.
-  `sql-scripts/mysql/combined.sql` regenerated to include it. README now documents enabling the Event Scheduler (`SET GLOBAL event_scheduler = ON;`) or calling the procedure manually.
-- **What remains / limitations:** The MySQL Event Scheduler must be enabled for automatic execution; if disabled, pruning does not run until enabled or `CALL prune_notifications()` is invoked. The PostgreSQL equivalent (working `AFTER INSERT` trigger in `sql-scripts/neon/create-notification-pruning-trigger.sql`) uses `notification_time` and has been written but was not executed against a live Neon database here (**Unverified at runtime**).
-- **Expected benefits:** Working MySQL setup and bounded notification storage.
-- **Potential regression risks:** Procedure uses a cursor over all users with notifications; on very large tables it may be slow. Verify on a test database with `event_scheduler=ON` and sample rows; adjust scheduling frequency if needed.
 
 ### C-09 — Media deletion contract mismatch between frontend and backend
 - **Severity:** Medium
@@ -238,10 +225,10 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 ### C-19 — Credentials and sensitive parameters sent in query strings; DEBUG logging enabled
 - **Severity:** Medium
 - **Category:** Security / Sensitive information exposure
-- **Relevant files/classes:** `authentication/internal/controller/UserController.java` (`updateUsername`, `changePassword`, `deleteAccount` `@RequestParam`), `frontend/src/api/service/UserService.ts` (sends params), `backend/src/main/resources/application.properties` (`logging.level.org.springframework.web=DEBUG`, `logging.level.org.springframework.security=DEBUG`), `AuthController.java` (prints exceptions to stdout)
+- **Relevant files/classes:** `authentication/internal/controller/UserController.java` (`updateUsername`, `changePassword`, `deleteAccount` `@RequestParam`), `frontend/src/api/service/UserService.ts` (sends params), `backend/src/main/resources/application.properties` (`logging.level.org.springframework.web=DEBUG`, `logging.level.org.springframework.security=DEBUG`)
 - **Actual problem:** Passwords (`oldPassword`, `newPassword`, `password`), usernames, and emails travel in URL query parameters, which are commonly logged by proxies, browsers, server access logs, and Spring DEBUG request logging. DEBUG logging for web/security can expose request details and security decisions in logs.
 - **Why it matters:** Credentials leaking into logs/monitoring/history; DEBUG logging in production leaks PII and increases log volume.
-- **Recommended solution:** Move credentials/profile changes to JSON request bodies over HTTPS; set logging levels per environment (INFO/WARN default); remove `System.out.println` calls; scrub sensitive fields from logs.
+- **Recommended solution:** Move credentials/profile changes to JSON request bodies over HTTPS; set logging levels per environment (INFO/WARN default); scrub sensitive fields from logs.
 - **Expected benefits:** Prevents credential leakage; cleaner logs.
 - **Potential regression risks:** Frontend and backend must be updated together for request bodies; update tests/docs accordingly.
 
@@ -249,10 +236,10 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 - **Severity:** Medium
 - **Category:** Database / Portability
 - **Relevant files:** `posting/posts/internal/enums/PostTypeEnum.java` (has `RETWEET`), `sql-scripts/mysql/create-posting-database-table.sql` (`ENUM('ORIGINAL','REPLY','QUOTE')`), `sql-scripts/neon/create-posting-database-table.sql` (`CHECK (... 'ORIGINAL', 'REPLY', 'RETWEET', 'QUOTE')`), `notification/internal/entity/NotificationEntity.java` (`columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP"`), SQL trigger syntax (`DELIMITER`, `CREATE TRIGGER`), `pom.xml` PostgreSQL dependency commented out
-- **Actual problem:** `PostTypeEnum.RETWEET` cannot be persisted under the MySQL schema (enum lacks value). DDL uses MySQL-only `ENUM`, backticks, `ENGINE=InnoDB`, trigger `DELIMITER`; `notification_time` in `NotificationEntity` uses a MySQL-specific `columnDefinition`; `PostTypeEnum`/`PostVisibilityEnum` serialized to string. Only the MySQL JDBC driver is active and `spring.datasource.url` is MySQL; PostgreSQL driver is present but commented out. `PostEntity` references retweets, but no retweet feature exists. `NewPostEntity` is unused dead code.
+- **Actual problem:** `PostTypeEnum.RETWEET` cannot be persisted under the MySQL schema (enum lacks value). DDL uses MySQL-only `ENUM`, backticks, `ENGINE=InnoDB`, trigger `DELIMITER`; `notification_time` in `NotificationEntity` uses a MySQL-specific `columnDefinition`; `PostTypeEnum`/`PostVisibilityEnum` serialized to string. Only the MySQL JDBC driver is active and `spring.datasource.url` is MySQL; PostgreSQL driver is present but commented out. `PostEntity` references retweets, but no retweet feature exists.
 - **What was done:** Added dedicated `sql-scripts/neon/` PostgreSQL scripts using `VARCHAR` + `CHECK` constraints (avoiding native enum mapping issues with Hibernate `@Enumerated(EnumType.STRING)`), including `RETWEET` in the `post_type` check to match the entity. Moved MySQL scripts to `sql-scripts/mysql/`. README now correctly documents MySQL default and how to switch to NeonDB/PostgreSQL (enable commented PostgreSQL dependency and update datasource config).
-- **Still open:** MySQL `post_type` enum still lacks `RETWEET`; `NotificationEntity.columnDefinition` remains MySQL-specific; `pom.xml` PostgreSQL dependency remains commented and `application.properties` still defaults to MySQL; unused `NewPostEntity` remains. No live execution against Neon was performed (**Unverified at runtime**).
-- **Recommended solution:** Decide DB target(s) and align schema/entity: add `RETWEET` to the MySQL enum (or remove the enum value if unsupported); replace `columnDefinition` with portable timestamp mapping/DB default; decide whether to activate PostgreSQL driver via profile/config; delete or wire `NewPostEntity`; test both schemas.
+- **Still open:** MySQL `post_type` enum still lacks `RETWEET`; `NotificationEntity.columnDefinition` remains MySQL-specific; `pom.xml` PostgreSQL dependency remains commented and `application.properties` still defaults to MySQL. No live execution against Neon was performed (**Unverified at runtime**).
+- **Recommended solution:** Decide DB target(s) and align schema/entity: add `RETWEET` to the MySQL enum (or remove the enum value if unsupported); replace `columnDefinition` with portable timestamp mapping/DB default; decide whether to activate PostgreSQL driver via profile/config; test both schemas.
 - **Expected benefits:** Consistent persistence, accurate documentation, fewer runtime surprises.
 - **Potential regression risks:** Schema migrations need existing data compatibility; changing MySQL enum affects schema; coordinate with API clients.
 
@@ -285,26 +272,6 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 - **Recommended solution:** Add `long countByLikedPost_PostId(Long postId)` and `long countByBookmarkedPost_PostId(Long postId)` and return them.
 - **Expected benefits:** Cheap SQL `COUNT(*)`, lower memory.
 - **Potential regression risks:** Return type changes `int` ↔ `long` (JSON number compatible in JS); verify frontend numeric types.
-
-### C-24 — Dead code and unused abstractions
-- **Severity:** Low
-- **Category:** Code quality / Maintainability
-- **Relevant files/classes:** `posting/posts/internal/entity/NewPostEntity.java` (unused), `timeline/internal/service/TimelineService.java#generatePosts` (not called), `orchestration/service/OrchestrationServiceImpl.java` (`UserService userService` field unused), `frontend/src/api/query/TimelineQueries.ts#useGenerateTimeline` (unused; passes userId as page), `frontend` dependencies `jwt-decode`, `sockjs`, `stomp-client`, `net` (unused in source), `frontend/src/App.tsx` logs on every render path with no cleanup
-- **Actual problem:** Unused classes/fields/hooks/dependencies add cognitive load and hide real intent; unused `UserService` injection in orchestration contributes to dependency cycle; `useGenerateTimeline` has a misleading contract (userId passed as page). Dead imports were removed as part of this task (`UserServiceImpl`, `ConnectionService`, `ConnectionServiceImpl`, `BookmarkServiceImpl`, `TimelineController`, `TimelineService`).
-- **Why it matters:** Confuses future developers/AI agents; dependency cycle risk; bundle/install bloat.
-- **Recommended solution:** Remove confirmed dead code or document/wire it; remove unused npm dependencies after confirming no dynamic usage; delete obsolete endpoints only with API compatibility plan.
-- **Expected benefits:** Simpler codebase and dependency graph; faster installs/builds.
-- **Potential regression risks:** `NewPostEntity` or `/post/addMedia` might be used by older clients — check before removal; unused hook removal safe if not referenced.
-
-### C-25 — `System.out.println` diagnostics and missing structured logging
-- **Severity:** Low
-- **Category:** Code quality / Observability
-- **Relevant files/classes:** multiple (`ConnectionServiceImpl`, `LikeServiceImpl`, `BookmarkServiceImpl`, `PostServiceImpl`, `MediaController`, `MediaServiceImpl`, `NotificationServiceImpl` uses `@Slf4j` only in some places, `UserController`, `AuthController`, `PostController`, `BookmarkController`)
-- **Actual problem:** Print statements expose URLs, errors, entity bodies (including `BookmarkEntity` log in `BookmarkController#addBookmark`), and success messages to stdout rather than structured logging with levels; some classes have `@Slf4j` but don't use it consistently.
-- **Why it matters:** Harder to filter/aggregate/secure logs; potential PII leakage; noisy console in production.
-- **Recommended solution:** Replace with SLF4J logger at appropriate levels, omit sensitive payloads, add request correlation IDs if needed.
-- **Expected benefits:** Better observability and safer logs.
-- **Potential regression risks:** None functional; ensure log level config remains sane.
 
 ### C-26 — Frontend request fan-out and stale-time configuration
 - **Severity:** Medium
@@ -342,7 +309,7 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
   - No frontend Dockerfile; no CI/CD workflow files; no migration tool (Flyway/Liquibase); schema applied manually; broken trigger script.
   - Dockerfile runs `./mvnw clean package -DskipTests` without `chmod`/wrapper permissions handling (depends on git file mode; on Windows checkout may lack executable bit — **Unverified** in target build env); uses Java 17 consistent with pom.
   - Logging DEBUG in default properties; actuator/springdoc exposed only via authenticated requests without documentation.
-- **What was done:** README now documents `REACT_WEBSITE_URL`, both database options (MySQL and NeonDB/PostgreSQL), and the correct SQL script order/folders. SQL scripts split into `sql-scripts/mysql/` and `sql-scripts/neon/`; MySQL trigger script replaced by working procedure/event (see C-08).
+- **What was done:** README now documents `REACT_WEBSITE_URL`, both database options (MySQL and NeonDB/PostgreSQL), and the correct SQL script order/folders. SQL scripts split into `sql-scripts/mysql/` and `sql-scripts/neon/`; MySQL notification pruning script replaced with a working procedure/event (see section 0).
 - **Still open:** Datasource credentials remain hardcoded; `backend/compose.yaml` still mismatches app database/credentials and has no app service; no frontend Dockerfile, CI/CD, or migration tool; DEBUG logging remains; Dockerfile wrapper permissions unverified.
 - **Why it matters:** New developers still face DB credential edits and compose mismatch; no reproducible deployments; credentials in source; environment drift.
 - **Recommended solution:** Externalize DB creds via env variables (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD` with MySQL/Postgres profiles), fix compose, add Flyway/Liquibase migrations (including indexes/FKs/trigger/event), add frontend Dockerfile/nginx config and CI workflow running backend tests + frontend lint/build. Restrict DEBUG logging to dev profile.
@@ -368,17 +335,6 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 - **Recommended solution:** Paginate large lists, use DTO projections for all REST responses, avoid returning JPA entities; use `@JsonIgnoreProperties`/explicit DTOs; keep uploads streaming/chunked if needed.
 - **Expected benefits:** Bounded memory, stable API contract, no lazy-load serialization surprises.
 - **Potential regression risks:** Frontend type/field mismatches when moving to DTOs; verify field names exactly.
-
-### C-31 — README/source inconsistency for database, Java version, Spring Boot, Feign, trigger, timeline **[Resolved / Partially resolved]**
-- **Severity:** Low (documentation), would have been misleading setup
-- **Category:** Documentation / Configuration
-- **Relevant files:** `README.md`, `LICENSE`, `backend/pom.xml`, `backend/Dockerfile`, `application.properties`, `sql-scripts/`, source modules
-- **Original problem:** README stated Java 21, Spring Boot 3.5, OpenFeign clients, MySQL triggers in use, personalized timeline/private likes, MIT badge vs All Rights Reserved; missing `LICENSE` file; had no `REACT_WEBSITE_URL` setup step.
-- **What was done:** README updated to Java 17 and Spring Boot 4.0.6 badges/prerequisites; OpenFeign mention removed; copyright/license corrected to MIT and `LICENSE` added; `REACT_WEBSITE_URL` added to backend env setup; DB setup split for `sql-scripts/mysql/` and `sql-scripts/neon/`; MySQL pruning described as stored procedure + hourly event; timeline wording corrected to newest-first paginated global feed; follow-suggestion description now points to C-07; added `docs/` links and Recent Changes section.
-- **Still open (documentation/behavior):** Timeline remains global (C-05 open); follow suggestions logic remains wrong (C-07 open); unfollow/media-delete mismatches remain (C-04, C-09 open). README notes the C-07 and C-04 issues.
-- **Recommended solution for remaining behavior:** Fix the underlying findings; keep README in sync with behavior changes.
-- **Expected benefits:** Correct onboarding, accurate expectations.
-- **Potential regression risks:** None technical.
 
 ---
 
@@ -446,10 +402,10 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 - Add GitHub Actions (or equivalent): backend `mvn verify` (with Testcontainers MySQL), frontend `npm ci && npm run lint && npm run build` (+ tests once added), Modulith verification, dependency/security scanning.
 
 ### O-05 — Frontend performance cleanup
-- Centralize query keys/invalidation, batch or hydrate timeline/post responses, replace per-card count queries with embedded counts, set sensible `staleTime`, memoize IntersectionObserver, lazy-load heavy dialogs (Giphy/emoji/editor), and remove unused dependencies (`jwt-decode`, `sockjs`, `stomp-client`, `net`).
+- Centralize query keys/invalidation, batch or hydrate timeline/post responses, replace per-card count queries with embedded counts, set sensible `staleTime`, memoize IntersectionObserver, and lazy-load heavy dialogs (Giphy/emoji/editor).
 
 ### O-06 — Observability and operations
-- Configure Actuator health/info exposure explicitly (protected or permitted appropriately), use structured logging with levels per profile, metrics for slow queries/WebSocket connections, remove `System.out.println`, set connection pool/timeouts, and document `/v3/api-docs` access if springdoc is kept.
+- Configure Actuator health/info exposure explicitly (protected or permitted appropriately), use structured logging with levels per profile, metrics for slow queries/WebSocket connections, set connection pool/timeouts, and document `/v3/api-docs` access if springdoc is kept.
 
 ---
 
@@ -464,10 +420,10 @@ Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or l
 ## 5. Recommended remediation order
 
 1. **Stop active data exposure and privilege escalation first:** C-02 (DTO responses, `@JsonIgnore` password) and C-01 (server-derived actor identity + ownership checks on all mutations). Add regression tests for cross-user write attempts.
-2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-06 (connection cleanup on account deletion), C-07 (followees/suggestions logic) — small, low-risk changes with clear expected behavior. (C-08 notification pruning SQL was fixed in this revision; remaining items in this group are open.)
+2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-06 (connection cleanup on account deletion), C-07 (followees/suggestions logic) — small, low-risk changes with clear expected behavior.
 3. **Establish data integrity:** C-10 transactions, C-21 race/duplicate handling, C-13 indexes/FKs, C-20 schema/entity alignment, and C-12 N+1 fixes. Introduce Flyway/Liquibase migrations (O-03/C-28 part) alongside schema changes.
-4. **Rework module boundaries:** C-03 (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), wire or remove dead code C-24, then make `ModularityTests` pass and add it to CI (C-27/O-04).
+4. **Rework module boundaries:** C-03 (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), then make `ModularityTests` pass and add it to CI (C-27/O-04).
 5. **Fix security hardening and real-time behavior:** C-11 WebSocket principal/destination alignment + message security (verify with STOMP test), C-14 CSRF, C-15 session rotation, C-16 profile-specific cookie settings, C-17 validation/DTOs, C-18 upload validation, C-19 credential transport/logging.
-6. **Implement missing product behavior:** C-05 personalized/visibility-aware timeline, then frontend/backend performance work C-26/O-05, consistent errors C-22, deployment config C-28, documentation alignment C-31, and broad test coverage C-27.
+6. **Implement missing product behavior:** C-05 personalized/visibility-aware timeline, then frontend/backend performance work C-26/O-05, consistent errors C-22, and broad test coverage C-27.
 
 Suggested order rationale: items 1–2 remove active security exposure and restore visibly broken features with small diffs; 3–4 stabilize persistence and the architectural foundation before larger refactors; 5 hardens attack surface; 6 adds missing behavior and operational maturity once the foundation is safe. Each step should include tests (C-27) before proceeding.

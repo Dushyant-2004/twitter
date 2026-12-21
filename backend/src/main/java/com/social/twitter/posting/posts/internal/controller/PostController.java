@@ -7,6 +7,7 @@ import com.social.twitter.posting.posts.internal.entity.PostMediaEntity;
 import com.social.twitter.posting.posts.PostMediaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.Set;
 @RestController
 @RequestMapping("/post")
 @RequiredArgsConstructor
+@Slf4j
 public class PostController {
 
     private final PostService postService;
@@ -94,7 +96,7 @@ public class PostController {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete posts for user {}", userId, e);
             return "failure";
         }
     }

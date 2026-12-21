@@ -1,6 +1,5 @@
 package com.social.twitter.orchestration.service;
 
-import com.social.twitter.authentication.UserService;
 import com.social.twitter.connections.ConnectionService;
 import com.social.twitter.orchestration.OrchestrationService;
 import com.social.twitter.posting.bookmarks.BookmarkService;
@@ -15,7 +14,6 @@ public class OrchestrationServiceImpl implements OrchestrationService {
     private final LikeService likeService;
     private final BookmarkService bookmarkService;
     private final ConnectionService connectionService;
-    private final UserService userService;
 
     @Override
     public void deleteUserAccountAndLikesAndConnections(Long userId) {

@@ -5,12 +5,14 @@ import com.social.twitter.posting.posts.PostMediaService;
 import com.social.twitter.posting.posts.internal.entity.PostMediaEntity;
 import com.social.twitter.posting.posts.internal.repository.PostMediaRepository;
 import com.social.twitter.posting.posts.internal.repository.PostRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
 @Service
+@Slf4j
 public class PostMediaServiceImpl implements PostMediaService {
 
     @Autowired
@@ -21,7 +23,7 @@ public class PostMediaServiceImpl implements PostMediaService {
 
     @Override
     public PostMediaEntity addPostMedia(PostMediaEntity postMediaEntity) {
-        System.out.println(postMediaEntity.toString());
+        log.debug("Adding post media");
         return postMediaRepository.save(postMediaEntity);
     }
     @Override

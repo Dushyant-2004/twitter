@@ -7,6 +7,7 @@ import com.social.twitter.authentication.internal.entity.UserToDtoMapper;
 import com.social.twitter.authentication.UserService;
 import com.social.twitter.orchestration.OrchestrationService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequiredArgsConstructor
+@Slf4j
 @RequestMapping("/user")
 public class UserController {
 
@@ -124,7 +126,7 @@ public class UserController {
                 userService.deleteUser(userEntity);
                 return "success";
             } catch (Exception e) {
-                System.out.println(e.getMessage());
+                log.error("Failed to delete account for user {}", username, e);
                 return "failure: could not delete";
             }
         } else {

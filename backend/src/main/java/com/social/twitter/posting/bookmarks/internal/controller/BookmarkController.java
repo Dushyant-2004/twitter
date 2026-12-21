@@ -4,6 +4,7 @@ import com.social.twitter.posting.bookmarks.BookmarkService;
 import com.social.twitter.posting.bookmarks.internal.entity.BookmarkEntity;
 import com.social.twitter.posting.posts.PostService;
 import com.social.twitter.posting.posts.internal.entity.PostEntity;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,6 +13,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/bookmark")
+@Slf4j
 public class BookmarkController {
 
     @Autowired
@@ -23,8 +25,7 @@ public class BookmarkController {
     // ADDING A BOOKMARK
     @PostMapping("/addBookmark")
     public BookmarkEntity addBookmark(@RequestBody BookmarkEntity bookmarkEntity){
-        System.out.println(bookmarkEntity);
-        System.out.println("this is the BOOKMARK ENTITY BRO");
+        log.debug("Adding bookmark");
         return bookmarkService.addBookmark(bookmarkEntity);
     }
 

@@ -37,7 +37,7 @@ public class ConnectionServiceImpl implements ConnectionService {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete connection", e);
             return "failure";
         }
     }
@@ -49,7 +49,7 @@ public class ConnectionServiceImpl implements ConnectionService {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete connection with id {}", connectionId, e);
             return "failure";
         }
     }
@@ -78,7 +78,7 @@ public class ConnectionServiceImpl implements ConnectionService {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete connection between follower {} and followee {}", followerId, followeeId, e);
             return "failure";
         }
     }

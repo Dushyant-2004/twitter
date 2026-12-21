@@ -1,20 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { generateFollowSuggestions, getSearchResult, getTimeline } from "../service/TimelineService";
-
-export const useGenerateTimeline = (userId: number) => {
-    return useQuery({
-        queryKey: ["timeline", userId],
-        queryFn: async () => {
-            const result = await getTimeline(userId);
-            if (!result) {
-                throw new Error("COULD NOT GET THE TIMELINE");
-            }
-            return result;
-        },
-        staleTime: 0,
-        enabled: !!userId
-    })
-}
+import { generateFollowSuggestions, getSearchResult } from "../service/TimelineService";
 
 export const useGenerateFollowSuggestions = (userId: number) => {
     return useQuery({

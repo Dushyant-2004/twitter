@@ -48,7 +48,7 @@ public class LikeServiceImpl implements LikeService {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete like", e);
             return "failure";
         }
     }
@@ -89,10 +89,10 @@ public class LikeServiceImpl implements LikeService {
             for (LikeEntity likeEntity: likeEntities){
                 deleteByLikeEntity(likeEntity);
             }
-            System.out.println("Deleted all like entities.");
+            log.info("Deleted all like entities for user {}", userId);
         }
         catch (Exception e){
-            System.out.println("Failed to delete  like entities.");
+            log.error("Failed to delete like entities for user {}", userId, e);
         }
     }
 }

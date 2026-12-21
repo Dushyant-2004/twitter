@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -23,6 +24,7 @@ import java.util.regex.Pattern;
 
 @RequiredArgsConstructor
 @RestController
+@Slf4j
 @RequestMapping("/auth")
 public class AuthController {
 
@@ -68,7 +70,7 @@ public class AuthController {
             return "success";
 
         } catch (BadCredentialsException e) {
-            System.out.println(e);
+            log.warn("Login failed: invalid username or password");
             return "failure: Invalid username or password";
         } catch (Exception e) {
             return "failure: " + e.getMessage();

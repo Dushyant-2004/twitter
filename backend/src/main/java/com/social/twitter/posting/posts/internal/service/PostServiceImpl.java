@@ -46,7 +46,7 @@ public class PostServiceImpl implements PostService {
                 if (username.matches(allowedPattern)) {
                     mentionedUsers.add(username);
                 } else {
-                    System.out.println("Invalid username mention skipped: " + username);
+                    log.debug("Invalid username mention skipped: {}", username);
                 }
             }
         }
@@ -108,10 +108,10 @@ public class PostServiceImpl implements PostService {
                 if (mediaUrl.contains("res.cloudinary")){
                     try {
                         mediaService.deleteFile(mediaUrl);
-                        System.out.println("successfully deleted the media: " + mediaUrl);
+                        log.debug("Successfully deleted the media: {}", mediaUrl);
                     }
                     catch (Exception e){
-                        System.out.println(e.getMessage());
+                        log.error("Failed to delete media: {}", mediaUrl, e);
                     }
                 }
             }
@@ -120,7 +120,7 @@ public class PostServiceImpl implements PostService {
             return "success";
         }
         catch (Exception e){
-            System.out.println(e.getMessage());
+            log.error("Failed to delete post {}", postId, e);
             return "failure";
         }
     }

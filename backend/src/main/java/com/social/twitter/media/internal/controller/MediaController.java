@@ -1,6 +1,7 @@
 package com.social.twitter.media.internal.controller;
 
 import com.social.twitter.media.MediaService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -12,6 +13,7 @@ import java.io.IOException;
 
 @RestController
 @RequestMapping("/media")
+@Slf4j
 public class MediaController {
 
     @Autowired
@@ -25,12 +27,11 @@ public class MediaController {
         else {
             try {
                 String imageUrl = mediaService.uploadFile(multipartFile);
-                System.out.println(imageUrl);
+                log.debug("Uploaded media: {}", imageUrl);
                 return imageUrl;
             }
             catch (Exception e){
-                System.out.println("printing from controller - ");
-                System.out.println(e.getMessage());
+                log.error("Failed to upload media", e);
             }
         }
         return null;
