@@ -29,7 +29,10 @@ For detailed documentation see:
   - **MySQL**: MySQL triggers cannot modify the table that fired them. Replaced the broken trigger with a stored procedure (`prune_notifications`) and an hourly `prune_notifications_event`, keeping all UNREAD notifications and at most 20 READ notifications per user. The MySQL Event Scheduler must be enabled (`SET GLOBAL event_scheduler = ON;`).
   - **NeonDB / PostgreSQL**: implemented the pruning logic as a working `AFTER INSERT` trigger using `notification_time` (the previous script referenced a non-existent `created_at` column).
 - Relicensed under the MIT License and added the [`LICENSE`](./LICENSE) file. The README badge and license section now agree.
-- Replaced all Java `System.out.println` diagnostics with SLF4J logging, deleted unused `NewPostEntity`, removed unused frontend hook/dependencies, and added WebSocket cleanup in `frontend/src/App.tsx`.
+- Replaced all Java `System.out.println` diagnostics with SLF4J logging, deleted unused `NewPostEntity`, and removed unused frontend hook/dependencies.
+- Fixed the frontend **WebSocket reload race**:
+  - **Problem:** reloading while logged in could throw `InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`. React StrictMode ran the `App.tsx` effect twice: cleanup called STOMP `disconnect()` while the old socket was still connecting, and a stale connect callback could subscribe using the newer socket before it opened.
+  - **Fix:** `SocketClient.tsx` now closes connecting raw sockets safely without sending a frame, ignores callbacks from stale clients, and subscribes only when the client is connected and the WebSocket is `OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`.
 - User endpoints (`/user/getUserByUserId`, `/user/updateUserProfile`) now return `UserDTO` instead of the raw `User` entity; `User.password` is `@JsonIgnore`; removed `password` and `role` from frontend `User` type.
 - Account deletion now removes follow relationships in both directions with one transactional bulk delete; `connections` has cascade foreign keys to `users` and a `followee_id` index in the MySQL and Neon scripts. Posts and media from deleted accounts remain, as intended.
 

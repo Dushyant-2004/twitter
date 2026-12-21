@@ -14,8 +14,7 @@ import ConnectionPage from "@pages/ConnectionPage";
 import PostViewerPage from "@pages/PostViewerPage";
 import BookmarksPage from "@pages/BookmarksPage";
 import NotificationPage from "@pages/NotificationPage";
-import { connectSocket, disconnectSocket } from "@socket/SocketClient";
-import subscribeToNotifications from "@socket/SocketClient";
+import { connectSocket, disconnectSocket, subscribeToNotifications } from "@socket/SocketClient";
 import SearchPage from "@pages/SearchPage";
 import QuoteRetweetPage from "./pages/QuoteRetweetPage";
 import ChangeUsername from "./pages/settings/ChangeUsername";
@@ -29,8 +28,8 @@ function App() {
   useEffect(()=> {
     if (!authUser) return;
 
-    connectSocket(() => {
-      subscribeToNotifications(authUser.userId);
+    connectSocket((client) => {
+      subscribeToNotifications(authUser.userId, client);
     });
 
     return () => {

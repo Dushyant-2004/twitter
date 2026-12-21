@@ -502,7 +502,7 @@ flowchart LR
 ```
 
 - Config (`WebSocketConfig`): broker `/user`; application destination prefix `/app` (no `@MessageMapping` handlers exist in the backend); user prefix `/user`; endpoint `/ws` with allowed origin patterns set to `twitter.frontend-url`; SockJS commented out.
-- Frontend uses a module-level `socketClient`; `disconnectSocket` clears it. If login state changes, `App.tsx` reconnects; no explicit unsubscribe/cleanup on effect teardown.
+- Frontend uses module-level `socketClient` and `notificationSubscription`; `App.tsx` opens a socket when a user is logged in, subscribes using the connected client, and calls `disconnectSocket()` on effect teardown. `disconnectSocket` clears handlers/state and closes raw sockets still `CONNECTING` instead of sending a STOMP disconnect; stale callbacks are ignored and subscriptions require `client.connected` and `WebSocket.OPEN` (fixes the StrictMode reload race).
 - Client subscription destination is `/user/${numericUserId}/notification`; server sends with user key from `String.valueOf(notifiedUserId)`. Principal name mismatch is the critical issue described above.
 
 ## 11. Timeline generation and pagination
