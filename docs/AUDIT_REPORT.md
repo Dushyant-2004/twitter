@@ -1,8 +1,21 @@
 # Engineering Audit Report
 
-This audit is based on static inspection of the repository and a successful backend compile (`mvnw -o -DskipTests compile`). Runtime behavior requiring a live MySQL instance, browser, or WebSocket connection is marked **Unverified** where relevant. Findings are separated into **Confirmed problems**, **Potential risks**, and **Optional improvements**. No application code was modified except removing unused import statements; no fixes from this report were implemented.
+This audit is based on static inspection of the repository and a successful backend compile (`mvnw -o -DskipTests compile`). Runtime behavior requiring a live MySQL instance, browser, or WebSocket connection is marked **Unverified** where relevant. Findings are separated into **Confirmed problems**, **Potential risks**, and **Optional improvements**.
 
 Severity scale: **Critical**, **High**, **Medium**, **Low**.
+
+## 0. Changes applied after the initial audit
+
+The following items were addressed in this revision without modifying Java application code:
+
+- **OpenFeign removal (documentation):** The unused OpenFeign mention was removed from `README.md`. No Feign dependency or client exists in the backend.
+- **MySQL notification pruning fixed:** MySQL cannot modify the table that invoked a trigger (ERROR 1442), so the old trigger was fundamentally invalid. Replaced `sql-scripts/make-notification-deleting-trigger.sql` with `sql-scripts/mysql/create-notification-pruning.sql`: a `prune_notifications` stored procedure plus hourly `prune_notifications_event` using `notification_time` (the old SQL referenced non-existent `created_at`). Requires MySQL Event Scheduler enabled (`SET GLOBAL event_scheduler = ON;`).
+- **NeonDB / PostgreSQL scripts added:** `sql-scripts/neon/` now contains PostgreSQL-compatible scripts (identity columns, `VARCHAR` + `CHECK` constraints for enums, `plpgsql` pruning trigger using `notification_time`, and a `combined.sql`). The original scripts moved to `sql-scripts/mysql/`.
+- **License fixed:** `README.md` badge and License section now agree on MIT, and a root `LICENSE` file (MIT, Copyright (c) 2026 Shashank Verma) was added.
+- **README corrected:** Removed OpenFeign claim; corrected Java version (17), Spring Boot version (4.0.6), database setup for both MySQL and NeonDB/PostgreSQL, added `REACT_WEBSITE_URL` setup, documented trigger/event behavior, and updated timeline/suggestion descriptions to match actual behavior.
+- **Unused Java imports removed earlier:** Six files cleaned; backend still compiles successfully (`BUILD SUCCESS`).
+
+Findings below are annotated with **[Resolved]**, **[Partially resolved]**, or left unmarked if still open. Unmarked findings remain as originally reported.
 
 ---
 
@@ -94,15 +107,19 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 - **Expected benefits:** Correct suggestions and follow state.
 - **Potential regression risks:** Suggestions output changes; verify frontend Layout handles empty arrays and refreshes after follow.
 
-### C-08 — Notification pruning trigger SQL references non-existent column
-- **Severity:** High
+### C-08 — Notification pruning trigger SQL references non-existent column **[Resolved]**
+- **Severity:** High (resolved)
 - **Category:** Database / Deployment
-- **Relevant files:** `sql-scripts/make-notification-deleting-trigger.sql`, `sql-scripts/create-notifications-table.sql`, `sql-scripts/combined.sql`
-- **Actual problem:** Trigger `prune_notifications_after_insert` orders the delete subquery by `created_at ASC`, but `notifications` has column `notification_time`, not `created_at`. Running the script (or `combined.sql`, which includes it) fails during trigger creation or execution with unknown column error. App code does not prune notifications, so even if the trigger is skipped, notifications grow unbounded.
-- **Why it matters:** Database setup fails partway; combined setup may appear successful while the trigger is missing; notification table grows indefinitely. README claims MySQL triggers are used.
-- **Recommended solution:** Fix column to `notification_time` (and verify MySQL syntax for `LIMIT` inside `IN` subquery; MySQL may reject LIMIT in IN subquery — rewrite with derived table join or a stored procedure). Alternatively remove the trigger and implement retention in application/service layer with tests. Update setup docs.
-- **Expected benefits:** Reproducible schema setup and bounded notification storage.
-- **Potential regression risks:** Trigger with `DELETE` inside `AFTER INSERT` on same table is allowed in MySQL, but verify under `sql_mode`; test insert workloads.
+- **Original files:** `sql-scripts/make-notification-deleting-trigger.sql`, `sql-scripts/create-notifications-table.sql`, `sql-scripts/combined.sql`
+- **Original problem:** Trigger `prune_notifications_after_insert` ordered the delete subquery by `created_at ASC`, but `notifications` has column `notification_time`, not `created_at`. Running the script (or `combined.sql`) fails during trigger creation/execution with an unknown column error. Additionally, MySQL does not allow a trigger to delete from the table that fired it (ERROR 1442: "Can't update table 'notifications' in stored function/trigger ..."), so a corrected column name alone would still not work in MySQL. App code does not prune notifications, so notifications grow unbounded if no DB-side pruning exists.
+- **Why it mattered:** Database setup failed partway; combined setup could appear successful while pruning was missing; notification table grows indefinitely. README claimed MySQL triggers were used.
+- **What was done:** Moved MySQL scripts to `sql-scripts/mysql/`. Replaced the invalid trigger with `sql-scripts/mysql/create-notification-pruning.sql`, which defines:
+  - stored procedure `prune_notifications()` that keeps all UNREAD notifications and at most 20 READ notifications per user, deleting the oldest READ rows ordered by `notification_time ASC`;
+  - hourly event `prune_notifications_event` calling that procedure.
+  `sql-scripts/mysql/combined.sql` regenerated to include it. README now documents enabling the Event Scheduler (`SET GLOBAL event_scheduler = ON;`) or calling the procedure manually.
+- **What remains / limitations:** The MySQL Event Scheduler must be enabled for automatic execution; if disabled, pruning does not run until enabled or `CALL prune_notifications()` is invoked. The PostgreSQL equivalent (working `AFTER INSERT` trigger in `sql-scripts/neon/create-notification-pruning-trigger.sql`) uses `notification_time` and has been written but was not executed against a live Neon database here (**Unverified at runtime**).
+- **Expected benefits:** Working MySQL setup and bounded notification storage.
+- **Potential regression risks:** Procedure uses a cursor over all users with notifications; on very large tables it may be slow. Verify on a test database with `event_scheduler=ON` and sample rows; adjust scheduling frequency if needed.
 
 ### C-09 — Media deletion contract mismatch between frontend and backend
 - **Severity:** Medium
@@ -154,7 +171,7 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 ### C-13 — Missing indexes and foreign keys in SQL schema
 - **Severity:** Medium
 - **Category:** Database / Schema
-- **Relevant files:** `sql-scripts/create-posting-database-table.sql`, `create-likes-table.sql`, `create-bookmarks-table.sql`, `create-follower-followee-table.sql`, `create-authentication-table.sql`, `create-notifications-table.sql`
+- **Relevant files:** `sql-scripts/mysql/create-posting-database-table.sql`, `sql-scripts/mysql/create-likes-table.sql`, `sql-scripts/mysql/create-bookmarks-table.sql`, `sql-scripts/mysql/create-follower-followee-table.sql`, `sql-scripts/mysql/create-authentication-table.sql`, `sql-scripts/mysql/create-notifications-table.sql`, with equivalent `sql-scripts/neon/` scripts
 - **Actual problem:**
   - `posts`: no indexes on `user_id`, `created_at`, `quoted_post_id`, `reply_to_post_id`; timeline query `ORDER BY created_at DESC` and profile query by `user_id` scan/sort all rows. No FK on `user_id`.
   - `post_media`: no FK/index on `user_id`.
@@ -228,20 +245,21 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 - **Expected benefits:** Prevents credential leakage; cleaner logs.
 - **Potential regression risks:** Frontend and backend must be updated together for request bodies; update tests/docs accordingly.
 
-### C-20 — Schema/entity mismatch for `RETWEET` enum and schema portability issues
+### C-20 — Schema/entity mismatch for `RETWEET` enum and schema portability issues **[Partially resolved]**
 - **Severity:** Medium
 - **Category:** Database / Portability
-- **Relevant files:** `posting/posts/internal/enums/PostTypeEnum.java` (has `RETWEET`), `sql-scripts/create-posting-database-table.sql` (`ENUM('ORIGINAL','REPLY','QUOTE')`), `notification/internal/entity/NotificationEntity.java` (`columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP"`), SQL trigger syntax (`DELIMITER`, `CREATE TRIGGER`), `pom.xml` PostgreSQL commented out
-- **Actual problem:** `PostTypeEnum.RETWEET` cannot be persisted under MySQL schema (enum lacks value). DDL uses MySQL-only `ENUM`, backticks, `ENGINE=InnoDB`, trigger `DELIMITER`; JPA uses a MySQL-specific `columnDefinition`; `PostTypeEnum`/`PostVisibilityEnum` serialized to string. README claims PostgreSQL/NeonDB support but only MySQL driver is active and scripts are MySQL-specific. `PostEntity` comments/fields reference retweets, but no retweet feature exists. Also `NewPostEntity` is unused dead code.
-- **Why it matters:** Retweets (if implemented later) fail on insert; database portability claim is false; `ddl-auto` disabled means any mismatch surfaces at runtime; unnecessary dead class confuses developers.
-- **Recommended solution:** Decide DB target and align schema/entity: either add `RETWEET` to MySQL enum script or remove enum value if not supported; replace `columnDefinition` with portable timestamp mapping/DB default; document MySQL-only support and remove PostgreSQL references from README or add proper Postgres scripts/dependency; delete or wire `NewPostEntity`.
+- **Relevant files:** `posting/posts/internal/enums/PostTypeEnum.java` (has `RETWEET`), `sql-scripts/mysql/create-posting-database-table.sql` (`ENUM('ORIGINAL','REPLY','QUOTE')`), `sql-scripts/neon/create-posting-database-table.sql` (`CHECK (... 'ORIGINAL', 'REPLY', 'RETWEET', 'QUOTE')`), `notification/internal/entity/NotificationEntity.java` (`columnDefinition = "TIMESTAMP DEFAULT CURRENT_TIMESTAMP"`), SQL trigger syntax (`DELIMITER`, `CREATE TRIGGER`), `pom.xml` PostgreSQL dependency commented out
+- **Actual problem:** `PostTypeEnum.RETWEET` cannot be persisted under the MySQL schema (enum lacks value). DDL uses MySQL-only `ENUM`, backticks, `ENGINE=InnoDB`, trigger `DELIMITER`; `notification_time` in `NotificationEntity` uses a MySQL-specific `columnDefinition`; `PostTypeEnum`/`PostVisibilityEnum` serialized to string. Only the MySQL JDBC driver is active and `spring.datasource.url` is MySQL; PostgreSQL driver is present but commented out. `PostEntity` references retweets, but no retweet feature exists. `NewPostEntity` is unused dead code.
+- **What was done:** Added dedicated `sql-scripts/neon/` PostgreSQL scripts using `VARCHAR` + `CHECK` constraints (avoiding native enum mapping issues with Hibernate `@Enumerated(EnumType.STRING)`), including `RETWEET` in the `post_type` check to match the entity. Moved MySQL scripts to `sql-scripts/mysql/`. README now correctly documents MySQL default and how to switch to NeonDB/PostgreSQL (enable commented PostgreSQL dependency and update datasource config).
+- **Still open:** MySQL `post_type` enum still lacks `RETWEET`; `NotificationEntity.columnDefinition` remains MySQL-specific; `pom.xml` PostgreSQL dependency remains commented and `application.properties` still defaults to MySQL; unused `NewPostEntity` remains. No live execution against Neon was performed (**Unverified at runtime**).
+- **Recommended solution:** Decide DB target(s) and align schema/entity: add `RETWEET` to the MySQL enum (or remove the enum value if unsupported); replace `columnDefinition` with portable timestamp mapping/DB default; decide whether to activate PostgreSQL driver via profile/config; delete or wire `NewPostEntity`; test both schemas.
 - **Expected benefits:** Consistent persistence, accurate documentation, fewer runtime surprises.
-- **Potential regression risks:** Schema migrations need existing data compatibility; removing enum value could affect future feature; coordinate with API clients.
+- **Potential regression risks:** Schema migrations need existing data compatibility; changing MySQL enum affects schema; coordinate with API clients.
 
 ### C-21 — Registration race / duplicate email possible; save conflicts surface as 500
 - **Severity:** Medium
 - **Category:** Database / Code quality
-- **Relevant files/classes:** `AuthController.java#register/validateAccount`, `authentication/internal/service/UserServiceImpl.java#addUser`, `sql-scripts/create-authentication-table.sql` (`email` not unique, `username` unique), `posting/likes/.../LikeServiceImpl.java`, `posting/bookmarks/.../BookmarkServiceImpl.java`
+- **Relevant files/classes:** `AuthController.java#register/validateAccount`, `authentication/internal/service/UserServiceImpl.java#addUser`, `sql-scripts/mysql/create-authentication-table.sql` and `sql-scripts/neon/create-authentication-table.sql` (`email` not unique, `username` unique), `posting/likes/.../LikeServiceImpl.java`, `posting/bookmarks/.../BookmarkServiceImpl.java`
 - **Actual problem:** `validateAccount` checks email/username then inserts in a separate step (no transaction/locking); `users.email` is not unique, so concurrent registrations can create duplicate emails. Duplicate like/bookmark inserts violate DB unique constraints and propagate as unhandled `DataIntegrityViolationException` (500) instead of idempotent handling. `deleteAccount` checks password then deletes outside transaction; concurrent requests can race.
 - **Why it matters:** Inconsistent accounts; poor API behavior under concurrency; duplicate likes trigger errors in UI.
 - **Recommended solution:** Add DB unique constraint on `email` (if business requires) and handle `DataIntegrityViolationException` as 409; make like/bookmark creation idempotent (`exists` check + unique constraint, or upsert semantics); wrap registration validation+insert in transaction; test concurrency.
@@ -313,26 +331,28 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 - **Expected benefits:** Confidence in fixes and refactors, catches boundary violations early.
 - **Potential regression risks:** Tests requiring DB/Cloudinary env need Testcontainers/mocks; avoid brittle tests against exact response entities.
 
-### C-28 — Deployment, configuration, and environment handling gaps
+### C-28 — Deployment, configuration, and environment handling gaps **[Partially resolved]**
 - **Severity:** Medium
 - **Category:** Deployment / Configuration
 - **Relevant files:** `backend/src/main/resources/application.properties`, `backend/Dockerfile`, `backend/compose.yaml`, `docker build twitter.txt`, `README.md`, absence of CI config/frontend deployment config (only `frontend/public/_redirects`)
-- **Actual problem:**
+- **Original problem:**
   - Datasource credentials (`root`/`root`) hardcoded in `application.properties`; no env placeholders for DB credentials.
   - Required `REACT_WEBSITE_URL` placeholder not documented in README; startup fails if missing (placeholder resolution error during bean creation) — **Unverified** exact failure timing but `${REACT_WEBSITE_URL}` is resolved eagerly in `@Value` fields.
   - `backend/compose.yaml` only defines MySQL with database `mydatabase`, user `myuser`, password `secret`, while app expects `twitter`, `root`/`root`; no app service; cannot run stack as-is.
   - No frontend Dockerfile; no CI/CD workflow files; no migration tool (Flyway/Liquibase); schema applied manually; broken trigger script.
   - Dockerfile runs `./mvnw clean package -DskipTests` without `chmod`/wrapper permissions handling (depends on git file mode; on Windows checkout may lack executable bit — **Unverified** in target build env); uses Java 17 consistent with pom.
   - Logging DEBUG in default properties; actuator/springdoc exposed only via authenticated requests without documentation.
-- **Why it matters:** New developers hit startup failures; no reproducible deployments; credentials in source; environment drift.
-- **Recommended solution:** Externalize DB creds via env variables (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), document all env vars, fix compose (DB name/creds + backend + frontend or at least a MySQL profile matching config), add Flyway/Liquibase migrations including fixed trigger/indexes, add frontend Dockerfile/nginx config and CI workflow running backend tests + frontend lint/build. Restrict DEBUG logging to dev profile.
+- **What was done:** README now documents `REACT_WEBSITE_URL`, both database options (MySQL and NeonDB/PostgreSQL), and the correct SQL script order/folders. SQL scripts split into `sql-scripts/mysql/` and `sql-scripts/neon/`; MySQL trigger script replaced by working procedure/event (see C-08).
+- **Still open:** Datasource credentials remain hardcoded; `backend/compose.yaml` still mismatches app database/credentials and has no app service; no frontend Dockerfile, CI/CD, or migration tool; DEBUG logging remains; Dockerfile wrapper permissions unverified.
+- **Why it matters:** New developers still face DB credential edits and compose mismatch; no reproducible deployments; credentials in source; environment drift.
+- **Recommended solution:** Externalize DB creds via env variables (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD` with MySQL/Postgres profiles), fix compose, add Flyway/Liquibase migrations (including indexes/FKs/trigger/event), add frontend Dockerfile/nginx config and CI workflow running backend tests + frontend lint/build. Restrict DEBUG logging to dev profile.
 - **Expected benefits:** Reliable local/prod setup, safer secrets handling, automated quality checks.
 - **Potential regression risks:** Changing env var names breaks existing deployment scripts; coordinate docs and deployment configs. Migrations must baseline existing databases.
 
 ### C-29 — `UserPrincipal` hardcodes `ROLE_USER` authority regardless of assigned role
 - **Severity:** Low
 - **Category:** Security / Authorization design
-- **Relevant files/classes:** `authentication/internal/entity/UserPrincipal.java`, `authentication/internal/service/CustomUserDetailsService.java`, `sql-scripts/create-authentication-table.sql` (`ROLE_ADMIN` seeded)
+- **Relevant files/classes:** `authentication/internal/entity/UserPrincipal.java`, `authentication/internal/service/CustomUserDetailsService.java`, `sql-scripts/mysql/create-authentication-table.sql` / `sql-scripts/neon/create-authentication-table.sql` (`ROLE_ADMIN` seeded)
 - **Actual problem:** `UserPrincipal` builds authorities from a constant `ROLE_USER`; roles assigned in DB (including `ROLE_ADMIN`) are ignored. `User` eagerly loads `Role`. No admin functionality exists yet.
 - **Why it matters:** Future role-based authorization would behave incorrectly; misleading role data model.
 - **Recommended solution:** Map `user.getRole().getRoleName()` to `SimpleGrantedAuthority` (support null/default carefully), or remove unused `ROLE_ADMIN` seed/role complexity.
@@ -349,15 +369,16 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 - **Expected benefits:** Bounded memory, stable API contract, no lazy-load serialization surprises.
 - **Potential regression risks:** Frontend type/field mismatches when moving to DTOs; verify field names exactly.
 
-### C-31 — README/source inconsistency for database, Java version, Spring Boot, Feign, trigger, timeline
-- **Severity:** Low (documentation), but misleading setup
+### C-31 — README/source inconsistency for database, Java version, Spring Boot, Feign, trigger, timeline **[Resolved / Partially resolved]**
+- **Severity:** Low (documentation), would have been misleading setup
 - **Category:** Documentation / Configuration
-- **Relevant files:** `README.md` vs `backend/pom.xml`, `backend/Dockerfile`, `application.properties`, source modules
-- **Actual problem:** README states Java 21, Spring Boot 3.5, NeonDB/PostgreSQL, OpenFeign clients, MySQL triggers in use, personalized timeline/private likes, MIT badge vs All Rights Reserved + missing LICENSE. Actual code uses Java 17, Spring Boot 4.0.6, MySQL only, no Feign, broken trigger SQL, global timeline, no LICENSE file.
-- **Why it matters:** Developers follow wrong prerequisites/env setup; false architecture assumptions; missing `REACT_WEBSITE_URL` setup step causes startup errors.
-- **Recommended solution:** Update README or link to `docs/` as authoritative; fix setup steps (Java 17, `REACT_WEBSITE_URL`, MySQL-only/SQL script order excluding broken trigger) and license section. (README was not modified in this task per instructions.)
+- **Relevant files:** `README.md`, `LICENSE`, `backend/pom.xml`, `backend/Dockerfile`, `application.properties`, `sql-scripts/`, source modules
+- **Original problem:** README stated Java 21, Spring Boot 3.5, OpenFeign clients, MySQL triggers in use, personalized timeline/private likes, MIT badge vs All Rights Reserved; missing `LICENSE` file; had no `REACT_WEBSITE_URL` setup step.
+- **What was done:** README updated to Java 17 and Spring Boot 4.0.6 badges/prerequisites; OpenFeign mention removed; copyright/license corrected to MIT and `LICENSE` added; `REACT_WEBSITE_URL` added to backend env setup; DB setup split for `sql-scripts/mysql/` and `sql-scripts/neon/`; MySQL pruning described as stored procedure + hourly event; timeline wording corrected to newest-first paginated global feed; follow-suggestion description now points to C-07; added `docs/` links and Recent Changes section.
+- **Still open (documentation/behavior):** Timeline remains global (C-05 open); follow suggestions logic remains wrong (C-07 open); unfollow/media-delete mismatches remain (C-04, C-09 open). README notes the C-07 and C-04 issues.
+- **Recommended solution for remaining behavior:** Fix the underlying findings; keep README in sync with behavior changes.
 - **Expected benefits:** Correct onboarding, accurate expectations.
-- **Potential regression risks:** None technical; coordinate with docs.
+- **Potential regression risks:** None technical.
 
 ---
 
@@ -443,7 +464,7 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 ## 5. Recommended remediation order
 
 1. **Stop active data exposure and privilege escalation first:** C-02 (DTO responses, `@JsonIgnore` password) and C-01 (server-derived actor identity + ownership checks on all mutations). Add regression tests for cross-user write attempts.
-2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-06 (connection cleanup on account deletion), C-07 (followees/suggestions logic), C-08 (trigger SQL) — small, low-risk changes with clear expected behavior.
+2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-06 (connection cleanup on account deletion), C-07 (followees/suggestions logic) — small, low-risk changes with clear expected behavior. (C-08 notification pruning SQL was fixed in this revision; remaining items in this group are open.)
 3. **Establish data integrity:** C-10 transactions, C-21 race/duplicate handling, C-13 indexes/FKs, C-20 schema/entity alignment, and C-12 N+1 fixes. Introduce Flyway/Liquibase migrations (O-03/C-28 part) alongside schema changes.
 4. **Rework module boundaries:** C-03 (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), wire or remove dead code C-24, then make `ModularityTests` pass and add it to CI (C-27/O-04).
 5. **Fix security hardening and real-time behavior:** C-11 WebSocket principal/destination alignment + message security (verify with STOMP test), C-14 CSRF, C-15 session rotation, C-16 profile-specific cookie settings, C-17 validation/DTOs, C-18 upload validation, C-19 credential transport/logging.
