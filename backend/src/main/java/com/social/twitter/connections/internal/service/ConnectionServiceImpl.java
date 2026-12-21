@@ -8,6 +8,7 @@ import com.social.twitter.notification.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
@@ -112,20 +113,9 @@ public class ConnectionServiceImpl implements ConnectionService {
     }
 
     @Override
+    @Transactional
     public void deleteAllConnectionsByUserId(Long userId) {
-        try {
-            List<ConnectionEntity> list1 = connectionRepository.findAllByFolloweeId(userId);
-            List<ConnectionEntity> list2 = connectionRepository.findAllByFolloweeId(userId);
-
-            for (ConnectionEntity connectionEntity: list1){
-                connectionRepository.delete(connectionEntity);
-            }
-
-            for (ConnectionEntity connectionEntity : list2){
-                connectionRepository.delete(connectionEntity);
-            }
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        int deletedConnections = connectionRepository.deleteAllByUserId(userId);
+        log.debug("Deleted {} connections for user {}", deletedConnections, userId);
     }
 }

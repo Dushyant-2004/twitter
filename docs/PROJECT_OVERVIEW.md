@@ -187,7 +187,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 - `ConnectionController` (`/connection`): add, delete by id/entity/follower+followee, `getUserConnections` (returns `FollowerFolloweeDTO`), `getUserConnectionsList` (followees plus self).
 - `ConnectionServiceImpl`: saves connections and triggers `NotificationService#createFollowNotification`; getters for followers/followees.
 - Entity `ConnectionEntity` (`connections`: `connection_id`, `follower_id`, `followee_id`).
-- Known defects: `getUserFollowees` reads `findAllByFolloweeId` and returns those followees rather than the user's followees; `deleteAllConnectionsByUserId` queries `findAllByFolloweeId` twice and never deletes rows where the user is follower.
+- Known defect: `getUserFollowees` reads `findAllByFolloweeId` and returns those followees rather than the user's followees. `deleteAllConnectionsByUserId` now deletes both follower and followee rows in one transaction.
 
 ### media
 - `CloudinaryConfig` builds a `Cloudinary` bean from `cloudinary.cloud_name`, `cloudinary.api_key`, `cloudinary.api_secret`.
@@ -222,7 +222,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 - `SearchResult` record/class under `timeline.internal.entity`.
 
 ### orchestration
-- `OrchestrationService#deleteUserAccountAndLikesAndConnections(userId)` calls `LikeService#deleteAllLikesByUserId`, `BookmarkService#deleteAllBookmarksByUserId`, `ConnectionService#deleteAllConnectionsByUserId` (UserController then calls `UserService#deleteUser`). It injects but does not use `UserService`. No `@Transactional` on this flow.
+- `OrchestrationService#deleteUserAccountAndLikesAndConnections(userId)` calls `LikeService#deleteAllLikesByUserId`, `BookmarkService#deleteAllBookmarksByUserId`, `ConnectionService#deleteAllConnectionsByUserId` (UserController then calls `UserService#deleteUser`). Connection cleanup is transactional; the orchestration method itself has no `@Transactional`.
 
 ## 8. External services and integrations
 
@@ -243,7 +243,7 @@ No message broker (Kafka/RabbitMQ), Redis, email, or Feign clients are present. 
   - `create-posting-database-table.sql` (`posts` with self-FK on quoted/reply and `post_type` ENUM missing `RETWEET`; `post_media`)
   - `create-likes-table.sql` (`likes`)
   - `create-bookmarks-table.sql` (`bookmarks`, no foreign keys)
-  - `create-follower-followee-table.sql` (`connections`, `blocked_users` unused by app)
+  - `create-follower-followee-table.sql` (`connections` with CASCADE FKs to `users` and `followee_id` index; `blocked_users` unused by app)
   - `create-notifications-table.sql` (`notifications`)
   - `make-notification-deleting-trigger.sql` (trigger `prune_notifications_after_insert`; references non-existent column `created_at`, so it fails on MySQL because notifications has `notification_time`)
   - `combined.sql` concatenates the scripts.

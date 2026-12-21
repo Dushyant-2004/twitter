@@ -116,8 +116,17 @@ CREATE TABLE IF NOT EXISTS connections (
   followee_id BIGINT NOT NULL,
 
   UNIQUE (follower_id, followee_id),
-  CHECK (follower_id <> followee_id)
+  CHECK (follower_id <> followee_id),
+
+  CONSTRAINT fk_connection_follower
+    FOREIGN KEY (follower_id) REFERENCES users (user_id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_connection_followee
+    FOREIGN KEY (followee_id) REFERENCES users (user_id)
+    ON DELETE CASCADE ON UPDATE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_connections_followee_id ON connections (followee_id);
 
 CREATE TABLE IF NOT EXISTS blocked_users (
   blocker_id BIGINT NOT NULL,
@@ -195,4 +204,3 @@ CREATE TRIGGER prune_notifications_after_insert
 AFTER INSERT ON notifications
 FOR EACH ROW
 EXECUTE FUNCTION prune_notifications_after_insert();
-

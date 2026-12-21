@@ -139,7 +139,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `ConnectionController` | `/connection` add/delete/get relationships |
-| `ConnectionServiceImpl` | CRUD on `ConnectionRepository`; follow creates notification; computes follower/followee sets. Defects: `getUserFollowees` misuses `getFollowersOfAUser`; `deleteAllConnectionsByUserId` duplicates `findAllByFolloweeId` and misses follower rows |
+| `ConnectionServiceImpl` | CRUD on `ConnectionRepository`; follow creates notification; computes follower/followee sets; transactional bulk delete for both follower and followee rows on account deletion. Defect: `getUserFollowees` misuses `getFollowersOfAUser` |
 | `ConnectionEntity` | `connections(connection_id, follower_id, followee_id)` |
 | `FollowerFolloweeDTO` | `followerList` and `followeeList` of `ConnectionEntity` |
 
@@ -448,8 +448,8 @@ sequenceDiagram
   - `getUserFollowers` maps `followerId` → correct.
   - `getUserFollowees` maps `followeeId` → returns the user's followees? No: rows where followee = userId are followers, mapping `followeeId` yields `userId` repeated. It effectively returns followers' target IDs (the user itself), not who the user follows. This is a confirmed defect.
 - `generateFollowSuggestions` calls `TimelineService#getFollowees`, which calls `getUserFollowers` (not `getUserFollowees`), then `UserService#getSuggestionsForFollowers` excludes those IDs. Result: suggestions exclude users who follow the current user rather than users the current user follows.
-- `deleteAllConnectionsByUserId` loads `findAllByFolloweeId` twice and deletes both lists; connections where the user is the follower remain orphaned rows (and users are deleted without FK constraints in schema).
-- `connections` table has unique `(follower_id, followee_id)` and `CHECK (follower_id <> followee_id)`; no index solely on `followee_id`; no FKs to `users`.
+- `deleteAllConnectionsByUserId` runs one `@Transactional` bulk JPQL delete (`ConnectionRepository#deleteAllByUserId`: `followerId = :userId OR followeeId = :userId`), removing both follower and followee rows.
+- `connections` table has unique `(follower_id, followee_id)`, `CHECK (follower_id <> followee_id)`, a `followee_id` index, and FKs to `users(user_id)` with `ON DELETE CASCADE ON UPDATE CASCADE` in both MySQL and Neon scripts.
 
 ## 9. Notification lifecycle
 
@@ -647,8 +647,8 @@ erDiagram
     }
     CONNECTIONS {
         BIGINT connection_id PK
-        BIGINT follower_id "UK(follower,followee), CHECK <>"
-        BIGINT followee_id
+        BIGINT follower_id FK "UK(follower,followee), CHECK <>, CASCADE"
+        BIGINT followee_id FK "CASCADE, indexed"
     }
     NOTIFICATIONS {
         BIGINT notification_id PK
@@ -663,7 +663,7 @@ erDiagram
 
 Notes on mapping versus DDL:
 
-- JPA mappings are entity-level; SQL scripts do not define all JPA-implied constraints. E.g., `bookmarks` has no FK at all in DDL although `BookmarkEntity` has `@ManyToOne`; `likes.liked_by_user_id`, `connections.*`, `post_media.user_id`, `posts.user_id`, and notification user IDs have no FKs.
+- JPA mappings are entity-level; SQL scripts do not define all JPA-implied constraints. E.g., `bookmarks` has no FK at all in DDL although `BookmarkEntity` has `@ManyToOne`; `likes.liked_by_user_id`, `post_media.user_id`, `posts.user_id`, and notification user IDs have no FKs (connections FKs were added with C-06).
 - `users_roles` is the join table for user's role; only `ROLE_USER` is assigned in code, and `UserPrincipal` hardcodes `ROLE_USER` authority.
 - `blocked_users` table appears in `sql-scripts/create-follower-followee-table.sql` but has no JPA entity or usage (unverified schema exact columns; see script).
 - `notifications.post_id` has no FK and can be null (e.g., FOLLOW notifications).
@@ -678,9 +678,9 @@ Notes on mapping versus DDL:
   - `NotificationController#getUnreadNotificationsCount` uses `org.springframework.transaction.annotation.Transactional(readOnly = true)`.
 - No other service/controller methods are `@Transactional`, including multi-step operations:
   - `AuthController#register` (uniqueness check then insert) — race condition possible.
-  - `UserController#deleteAccount`: orchestration cleanup (likes, bookmarks, connections) then user delete — each repository call independent; partial deletion possible with no rollback.
+  - `UserController#deleteAccount`: orchestration cleanup (likes, bookmarks, transactional connection delete) then user delete — each cleanup call independent; partial deletion possible with no rollback across the whole flow.
   - `PostServiceImpl#addPost` (save post, then notifications) and `deletePostByPostId` (delete media rows, delete post, external Cloudinary calls).
-  - `ConnectionServiceImpl#addConnection` (save + notification), `deleteAllConnectionsByUserId`.
+  - `ConnectionServiceImpl#addConnection` (save + notification); `deleteAllConnectionsByUserId` is now `@Transactional` (C-06 fix).
   - `LikeServiceImpl#saveLikeEntity`, `BookmarkServiceImpl#removeBookmark`, bulk delete helpers.
 - JPA `open-in-view` default is enabled (Spring Boot default true, not overridden), so lazy loads during DTO mapping/JSON serialization still work on the request thread (leading to N+1 queries).
 - No `@Transactional(propagation/rollbackFor)` customization, no optimistic locking (`@Version`), and no outbox/event publication.

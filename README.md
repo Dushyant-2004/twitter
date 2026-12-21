@@ -31,6 +31,7 @@ For detailed documentation see:
 - Relicensed under the MIT License and added the [`LICENSE`](./LICENSE) file. The README badge and license section now agree.
 - Replaced all Java `System.out.println` diagnostics with SLF4J logging, deleted unused `NewPostEntity`, removed unused frontend hook/dependencies, and added WebSocket cleanup in `frontend/src/App.tsx`.
 - User endpoints (`/user/getUserByUserId`, `/user/updateUserProfile`) now return `UserDTO` instead of the raw `User` entity; `User.password` is `@JsonIgnore`; removed `password` and `role` from frontend `User` type.
+- Account deletion now removes follow relationships in both directions with one transactional bulk delete; `connections` has cascade foreign keys to `users` and a `followee_id` index in the MySQL and Neon scripts. Posts and media from deleted accounts remain, as intended.
 
 ## Demo Video
 ![hippo](./output/demo-twitter.gif)

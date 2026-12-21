@@ -119,8 +119,16 @@ CREATE TABLE IF NOT EXISTS `connections` (
     followee_id BIGINT NOT NULL,
 
     UNIQUE (follower_id, followee_id),
-    
-    CHECK (follower_id <> followee_id)
+
+    CHECK (follower_id <> followee_id),
+    INDEX `idx_connections_followee_id` (`followee_id`),
+
+    CONSTRAINT `fk_connection_follower`
+        FOREIGN KEY (`follower_id`) REFERENCES `users` (`user_id`)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_connection_followee`
+        FOREIGN KEY (`followee_id`) REFERENCES `users` (`user_id`)
+        ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS `blocked_users` (
@@ -225,4 +233,3 @@ DELIMITER ;
 CREATE EVENT IF NOT EXISTS `prune_notifications_event`
 ON SCHEDULE EVERY 1 HOUR
 DO CALL `prune_notifications`();
-

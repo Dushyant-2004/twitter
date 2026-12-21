@@ -6,7 +6,7 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 
 ## 0. Changes applied after the initial audit
 
-Fully resolved findings (C-02, C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
+Fully resolved findings (C-02, C-06, C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
 
 - **OpenFeign removal (documentation):** The unused OpenFeign mention was removed from `README.md`. No Feign dependency or client exists in the backend.
 - **MySQL notification pruning fixed:** MySQL cannot modify the table that invoked a trigger (ERROR 1442), so the old trigger was fundamentally invalid. Replaced `sql-scripts/make-notification-deleting-trigger.sql` with `sql-scripts/mysql/create-notification-pruning.sql`: a `prune_notifications` stored procedure plus hourly `prune_notifications_event` using `notification_time` (the old SQL referenced non-existent `created_at`). Requires MySQL Event Scheduler enabled (`SET GLOBAL event_scheduler = ON;`).
@@ -16,6 +16,7 @@ Fully resolved findings (C-02, C-08, C-24, C-25, C-31) were removed from the fin
 - **Dead code and unused dependencies removed:** Deleted unused `NewPostEntity`; removed unused `TimelineService#generatePosts`, unused `UserService` field from `OrchestrationServiceImpl`, unused `useGenerateTimeline` hook, and unused frontend dependencies (`jwt-decode`, `sockjs`, `stomp-client`, `net`, `@types/sockjs-client`); removed noisy logs and added WebSocket cleanup in `frontend/src/App.tsx`.
 - **Structured logging:** Replaced all Java `System.out.println` diagnostics with SLF4J (`@Slf4j`) logging at appropriate levels and removed entity/payload debug printing. Removed unused imports earlier; backend compiles successfully (`BUILD SUCCESS`) and frontend typecheck passes.
 - **User DTO responses and password exposure fixed:** `GET /user/getUserByUserId` and `POST /user/updateUserProfile` now return `UserDTO` via `UserToDtoMapper` instead of the raw `User` entity. Added `@JsonIgnore` on `User.password` as defense in depth. Removed `password` and `role` from the frontend `User` response type.
+- **Account deletion connection cleanup fixed (C-06):** `ConnectionServiceImpl#deleteAllConnectionsByUserId` now performs one transactional bulk delete (`ConnectionRepository#deleteAllByUserId`: `followerId = :userId OR followeeId = :userId`) so both follower and followee rows are removed. Added `connections` foreign keys to `users(user_id)` with `ON DELETE CASCADE ON UPDATE CASCADE` plus a `followee_id` index in the MySQL and Neon scripts, and regenerated both `combined.sql` files. Posts and media remain untouched by account deletion, as intended.
 
 Findings below are marked **[Partially resolved]** where some work was done; unmarked findings remain open as originally reported.
 
@@ -75,16 +76,6 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Implement a filtered query: posts by the authenticated user plus followees (join `connections`), filter `visibility` appropriately, exclude reply-only rows from main feed if desired, order by `createdAt desc`; derive user ID from principal. Decide whether `PostVisibilityEnum` is enforced.
 - **Expected benefits:** Correct personalized feed and privacy enforcement; aligns README claims with behavior.
 - **Potential regression risks:** Query complexity and pagination; existing users may see fewer posts; needs indexes on `posts(user_id, created_at)` and `connections(follower_id)`.
-
-### C-06 — Account deletion leaves follow relationships where the user is follower
-- **Severity:** High
-- **Category:** Database / Potential bug (confirmed logic defect)
-- **Relevant files/classes:** `connections/internal/service/ConnectionServiceImpl.java#deleteAllConnectionsByUserId`, `orchestration/service/OrchestrationServiceImpl.java#deleteUserAccountAndLikesAndConnections`
-- **Actual problem:** `deleteAllConnectionsByUserId(userId)` calls `connectionRepository.findAllByFolloweeId(userId)` twice (`list1`, `list2`) and deletes those rows twice. Rows where `userId` is `follower_id` are never deleted. Because the connection table has no FK to `users`, these become orphaned followee relationships; if FKs are added without cascade, account deletion would fail.
-- **Why it matters:** Deleted accounts remain in other users' follower lists; data integrity is broken; duplicate deletes on the same list are wasted queries.
-- **Recommended solution:** Load `findAllByFolloweeId(userId)` and `findAllByFollowerId(userId)` and delete both sets (prefer a single bulk `deleteByFollowerIdOrFolloweeId` in a transaction). Add FKs with `ON DELETE CASCADE` to schema.
-- **Expected benefits:** Clean account deletion and consistent follower/followee counts.
-- **Potential regression risks:** Low; ensure both directions are removed and test with a user with followers and followees.
 
 ### C-07 — Followees and follow suggestions are computed from the wrong relationship set
 - **Severity:** Medium
@@ -155,7 +146,7 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
   - `post_media`: no FK/index on `user_id`.
   - `likes`: unique `(liked_by_user_id, liked_post_id)` covers lookups by both, but no index on `liked_post_id` alone for counting by post; no FK on `liked_by_user_id`.
   - `bookmarks`: unique `(bookmarked_by_user_id, bookmarked_post_id)` but no FK on either column, though JPA maps `bookmarkedPost` as `@ManyToOne`.
-  - `connections`: unique `(follower_id, followee_id)` indexes follower prefix but not `followee_id` alone (needed for followers lookup); no FKs.
+  - `connections`: unique `(follower_id, followee_id)`; `followee_id` index and FKs to `users(user_id)` with `ON DELETE CASCADE ON UPDATE CASCADE` were added with the C-06 fix in both MySQL and Neon scripts.
   - `notifications`: indexes separately on `notified_user_id`, `notification_status`, `notification_time`; queries filter notified_user and order by time, and count by user+status — composite indexes `(notified_user_id, notification_time)` and `(notified_user_id, notification_status)` are better.
   - `users.email` not unique despite availability check; `roles.role_name` not unique; `users_roles` FKs use NO ACTION.
 - **Why it matters:** Full-table scans/sorts on core queries; orphaned rows; email duplicates possible at DB level.
@@ -284,7 +275,7 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Category:** Testing
 - **Relevant files:** `backend/src/test/java/com/social/twitter/ModularityTest.java`, `backend/src/test/java/com/social/twitter/TwitterApplicationTests.java`; no frontend tests (`frontend/package.json` has no test script/dependency)
 - **Actual problem:** Only two tests exist: a modularity verification test (likely failing per C-03; **Unverified** execution) and a `@SpringBootTest` context load that requires a live MySQL datasource and environment placeholders. No unit, integration, controller, security, repository, WebSocket, or frontend tests cover authentication, ownership authorization, post/like/bookmark/follow/notification/timeline behavior.
-- **Why it matters:** Regressions go undetected; the known contract/logic bugs (C-04, C-06, C-07, C-09, C-11) could have been caught by basic tests; refactoring is unsafe.
+- **Why it matters:** Regressions go undetected; the known contract/logic bugs (C-04, C-07, C-09, C-11) could have been caught by basic tests; refactoring is unsafe.
 - **Recommended solution:** Add unit tests for services (Mockito) and integration tests (Testcontainers MySQL or H2 compatibility if schema adjusted; MockMvc with security context), contract tests for frontend axios calls, and WebSocket/STOMP integration test. Add frontend tests (Vitest + React Testing Library) for critical components. Make tests run in CI with required env stubs.
 - **Expected benefits:** Confidence in fixes and refactors, catches boundary violations early.
 - **Potential regression risks:** Tests requiring DB/Cloudinary env need Testcontainers/mocks; avoid brittle tests against exact response entities.
@@ -405,13 +396,13 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 1. **C-01 — Missing authorization/ownership checks** across write endpoints (Critical). Direct horizontal privilege escalation; blocks safe production use.
 2. **C-03 — Modulith boundary violations and authentication ↔ orchestration cycle** (High). Violates the architecture premise and likely fails the existing `ModularityTests`; blocks safe evolution.
 3. **C-05 — Timeline is global and ignores follow graph/visibility** (High). Core product feature ("personalized timeline") does not exist as advertised; privacy flags are ignored.
-4. **C-10 — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **C-06** (account deletion leaves follower rows) and **C-04/C-09** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
+4. **C-10 — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **C-04/C-09** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
 5. **C-17 — Weak/absent server-side input validation and entity over-posting** (High). Client-supplied entities and unvalidated fields reach persistence, enabling tampering and inconsistent data.
 
 ## 5. Recommended remediation order
 
 1. **Stop active exposure and privilege escalation first:** C-01 (server-derived actor identity + ownership checks on all mutations). C-02 (DTO responses and `@JsonIgnore` password) was resolved in this revision. Add regression tests for cross-user write attempts.
-2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-06 (connection cleanup on account deletion), C-07 (followees/suggestions logic) — small, low-risk changes with clear expected behavior.
+2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-07 (followees/suggestions logic) — small, low-risk changes with clear expected behavior. (C-06 connection cleanup on account deletion was fixed in this revision; remaining items in this group are open.)
 3. **Establish data integrity:** C-10 transactions, C-21 race/duplicate handling, C-13 indexes/FKs, C-20 schema/entity alignment, and C-12 N+1 fixes. Introduce Flyway/Liquibase migrations (O-03/C-28 part) alongside schema changes.
 4. **Rework module boundaries:** C-03 (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), then make `ModularityTests` pass and add it to CI (C-27/O-04).
 5. **Fix security hardening and real-time behavior:** C-11 WebSocket principal/destination alignment + message security (verify with STOMP test), C-14 CSRF, C-15 session rotation, C-16 profile-specific cookie settings, C-17 validation/DTOs, C-18 upload validation, C-19 credential transport/logging.
