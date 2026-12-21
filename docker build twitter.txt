@@ -1,0 +1,3 @@
+docker build -t twitter-backend:latest .
+docker tag twitter-backend:latest shashankverma725/twitter-backend:latest
+docker push shashankverma725/twitter-backend:latest
