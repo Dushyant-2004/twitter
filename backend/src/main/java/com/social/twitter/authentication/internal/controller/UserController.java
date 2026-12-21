@@ -67,13 +67,15 @@ public class UserController {
     }
 
     @PostMapping("/updateUserProfile")
-    public User updateUserProfile(@RequestBody UpdatedUser updatedUser) {
-        return userService.updateUser(updatedUser);
+    public UserDTO updateUserProfile(@RequestBody UpdatedUser updatedUser) {
+        User savedUser = userService.updateUser(updatedUser);
+        return UserToDtoMapper.userToDTOMapper(savedUser);
     }
 
     @GetMapping("/getUserByUserId")
-    public User getUserByUserId(@RequestParam Long userId){
-        return userService.getUserByUserId(userId);
+    public UserDTO getUserByUserId(@RequestParam Long userId){
+        User user = userService.getUserByUserId(userId);
+        return UserToDtoMapper.userToDTOMapper(user);
     }
 
 

@@ -30,6 +30,7 @@ For detailed documentation see:
   - **NeonDB / PostgreSQL**: implemented the pruning logic as a working `AFTER INSERT` trigger using `notification_time` (the previous script referenced a non-existent `created_at` column).
 - Relicensed under the MIT License and added the [`LICENSE`](./LICENSE) file. The README badge and license section now agree.
 - Replaced all Java `System.out.println` diagnostics with SLF4J logging, deleted unused `NewPostEntity`, removed unused frontend hook/dependencies, and added WebSocket cleanup in `frontend/src/App.tsx`.
+- User endpoints (`/user/getUserByUserId`, `/user/updateUserProfile`) now return `UserDTO` instead of the raw `User` entity; `User.password` is `@JsonIgnore`; removed `password` and `role` from frontend `User` type.
 
 ## Demo Video
 ![hippo](./output/demo-twitter.gif)

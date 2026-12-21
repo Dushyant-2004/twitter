@@ -1,5 +1,6 @@
 package com.social.twitter.authentication.internal.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.*;
 import lombok.*;
@@ -49,6 +50,7 @@ public class User {
     private String location;
 
     @NotBlank
+    @JsonIgnore
     @Size(min = 6, max = 60)
     @Column(name = "password", nullable = false)
     private String password;

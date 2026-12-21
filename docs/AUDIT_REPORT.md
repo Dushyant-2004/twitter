@@ -6,7 +6,7 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 
 ## 0. Changes applied after the initial audit
 
-Fully resolved findings (C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
+Fully resolved findings (C-02, C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
 
 - **OpenFeign removal (documentation):** The unused OpenFeign mention was removed from `README.md`. No Feign dependency or client exists in the backend.
 - **MySQL notification pruning fixed:** MySQL cannot modify the table that invoked a trigger (ERROR 1442), so the old trigger was fundamentally invalid. Replaced `sql-scripts/make-notification-deleting-trigger.sql` with `sql-scripts/mysql/create-notification-pruning.sql`: a `prune_notifications` stored procedure plus hourly `prune_notifications_event` using `notification_time` (the old SQL referenced non-existent `created_at`). Requires MySQL Event Scheduler enabled (`SET GLOBAL event_scheduler = ON;`).
@@ -15,6 +15,7 @@ Fully resolved findings (C-08, C-24, C-25, C-31) were removed from the findings 
 - **README corrected:** Removed OpenFeign claim; corrected Java version (17), Spring Boot version (4.0.6), database setup for both MySQL and NeonDB/PostgreSQL, added `REACT_WEBSITE_URL` setup, documented trigger/event behavior, and updated timeline/suggestion descriptions to match actual behavior.
 - **Dead code and unused dependencies removed:** Deleted unused `NewPostEntity`; removed unused `TimelineService#generatePosts`, unused `UserService` field from `OrchestrationServiceImpl`, unused `useGenerateTimeline` hook, and unused frontend dependencies (`jwt-decode`, `sockjs`, `stomp-client`, `net`, `@types/sockjs-client`); removed noisy logs and added WebSocket cleanup in `frontend/src/App.tsx`.
 - **Structured logging:** Replaced all Java `System.out.println` diagnostics with SLF4J (`@Slf4j`) logging at appropriate levels and removed entity/payload debug printing. Removed unused imports earlier; backend compiles successfully (`BUILD SUCCESS`) and frontend typecheck passes.
+- **User DTO responses and password exposure fixed:** `GET /user/getUserByUserId` and `POST /user/updateUserProfile` now return `UserDTO` via `UserToDtoMapper` instead of the raw `User` entity. Added `@JsonIgnore` on `User.password` as defense in depth. Removed `password` and `role` from the frontend `User` response type.
 
 Findings below are marked **[Partially resolved]** where some work was done; unmarked findings remain open as originally reported.
 
@@ -39,16 +40,6 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Resolve the authenticated user ID server-side from the principal (`UserService#getUserByUsername(authentication.getName())`) and ignore client-supplied actor IDs. Enforce ownership/role checks in services for every mutation. Enable `@EnableMethodSecurity` or centralize checks; restrict proxy endpoints (`sendNotification`, delete-by-id) to internal/admin use.
 - **Expected benefits:** Prevents account takeover/data tampering; makes API safe even if frontend hides controls.
 - **Potential regression risks:** Frontend currently sends many IDs and may rely on cross-user reads (e.g., viewing another profile, post, follower list). Read endpoints can remain open to authenticated users; write checks must be scoped carefully. Existing clients must stop relying on passing other users' IDs for writes.
-
-### C-02 — Password hashes and full `User` entity leaked via REST responses
-- **Severity:** High
-- **Category:** Security / Sensitive information exposure
-- **Relevant files/classes:** `authentication/internal/entity/User.java` (Lombok `@Data` includes `password`, `role`), `authentication/internal/controller/UserController.java` (`getUserByUserId` returns `User`; `updateUserProfile` returns `User`), `authentication/internal/service/UserServiceImpl.java`
-- **Actual problem:** `GET /user/getUserByUserId` returns the raw JPA `User` entity, including the BCrypt password hash, email, enabled flag, and role. `POST /user/updateUserProfile` also returns the raw `User`. Frontend `getUserByUserId` is used broadly (post authors, search results, notifications), so hashes are routinely sent to browsers.
-- **Why it matters:** Password hashes become exposed to any authenticated user for offline cracking; unnecessary PII (email) leakage increases privacy/compliance risk.
-- **Recommended solution:** Return `UserDTO` (already exists in `authentication.internal.entity.UserDTO` and `UserToDtoMapper`) from every user endpoint. Add `@JsonIgnore` on `User.password` as defense in depth. Never return `Role`/internal fields.
-- **Expected benefits:** Eliminates hash/PII exposure; reduces payload size.
-- **Potential regression risks:** Frontend types may expect fields present in `User` (e.g., `username`, `name`). `UserDTO` has these plus `joinedDate`, but verify all fields consumed by `frontend/src/types/Users/User.ts` (such as `enabled` or `role`) before removing.
 
 ### C-03 — Spring Modulith boundary violations and dependency cycle
 - **Severity:** High
@@ -412,14 +403,14 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 ## 4. Five most important engineering issues
 
 1. **C-01 — Missing authorization/ownership checks** across write endpoints (Critical). Direct horizontal privilege escalation; blocks safe production use.
-2. **C-02 — Password hash / full `User` entity exposure** via `/user/getUserByUserId` and profile update response (High). Immediate credential-hash leak to any authenticated user.
-3. **C-03 — Modulith boundary violations and authentication ↔ orchestration cycle** (High). Violates the architecture premise and likely fails the existing `ModularityTests`; blocks safe evolution.
-4. **C-05 — Timeline is global and ignores follow graph/visibility** (High). Core product feature ("personalized timeline") does not exist as advertised; privacy flags are ignored.
-5. **C-10 — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **C-06** (account deletion leaves follower rows) and **C-04/C-09** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
+2. **C-03 — Modulith boundary violations and authentication ↔ orchestration cycle** (High). Violates the architecture premise and likely fails the existing `ModularityTests`; blocks safe evolution.
+3. **C-05 — Timeline is global and ignores follow graph/visibility** (High). Core product feature ("personalized timeline") does not exist as advertised; privacy flags are ignored.
+4. **C-10 — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **C-06** (account deletion leaves follower rows) and **C-04/C-09** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
+5. **C-17 — Weak/absent server-side input validation and entity over-posting** (High). Client-supplied entities and unvalidated fields reach persistence, enabling tampering and inconsistent data.
 
 ## 5. Recommended remediation order
 
-1. **Stop active data exposure and privilege escalation first:** C-02 (DTO responses, `@JsonIgnore` password) and C-01 (server-derived actor identity + ownership checks on all mutations). Add regression tests for cross-user write attempts.
+1. **Stop active exposure and privilege escalation first:** C-01 (server-derived actor identity + ownership checks on all mutations). C-02 (DTO responses and `@JsonIgnore` password) was resolved in this revision. Add regression tests for cross-user write attempts.
 2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param), C-06 (connection cleanup on account deletion), C-07 (followees/suggestions logic) — small, low-risk changes with clear expected behavior.
 3. **Establish data integrity:** C-10 transactions, C-21 race/duplicate handling, C-13 indexes/FKs, C-20 schema/entity alignment, and C-12 N+1 fixes. Introduce Flyway/Liquibase migrations (O-03/C-28 part) alongside schema changes.
 4. **Rework module boundaries:** C-03 (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), then make `ModularityTests` pass and add it to CI (C-27/O-04).

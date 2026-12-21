@@ -131,7 +131,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | `authentication.internal.service.RoleServiceImpl` | Lookup `Role` by name |
 | `authentication.internal.entity.User` | JPA entity for `users`, eager `@OneToOne` `Role` via `users_roles`, field constraints; password stored hashed; `joinedDate` DB-managed (`insertable=false, updatable=false`) |
 | `UserPrincipal` | `UserDetails` adapter; username = user.username, password = stored hash, authorities = `ROLE_USER` always |
-| `UserDTO`, `UserToDtoMapper` | Public user projection used by `/user/me` and `/user/{username}` |
+| `UserDTO`, `UserToDtoMapper` | Public user projection returned by all `/user/*` endpoints that expose user data |
 | `UpdatedUser`, `RegistrationRequest`, `LoginRequest` | Request payloads (no Bean Validation annotations on DTOs; `RegistrationRequest` used with `@Valid` but has no annotations — validation is `AuthController.validateAccount`) |
 
 ### connections
