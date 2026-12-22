@@ -4,6 +4,53 @@ This audit is based on static inspection of the repository and a successful back
 
 Severity scale: **Critical**, **High**, **Medium**, **Low**.
 
+## Jump to findings
+
+**Confirmed problems**
+- [C-01 — Missing authorization and ownership checks on most write endpoints](#c-01)
+- [C-03 — Spring Modulith boundary violations and dependency cycle](#c-03)
+- [C-04 — Unfollow is broken end-to-end (frontend URL vs backend mapping)](#c-04)
+- [C-05 — Timeline is global, not personalized; visibility/follow graph ignored](#c-05)
+- [C-09 — Media deletion contract mismatch between frontend and backend](#c-09)
+- [C-10 — Multi-step write flows are not transactional](#c-10)
+- [C-11 — WebSocket notification delivery likely targets wrong user key](#c-11)
+- [C-12 — N+1 query patterns and eager loading across backend](#c-12)
+- [C-13 — Missing indexes and foreign keys in SQL schema](#c-13)
+- [C-14 — CSRF disabled while using cookie-based sessions with credentialed CORS](#c-14)
+- [C-15 — Manual login does not rotate session ID (session fixation risk)](#c-15)
+- [C-16 — Session cookie settings may break local HTTP development](#c-16)
+- [C-17 — Weak/absent server-side input validation and entity over-posting](#c-17)
+- [C-18 — File upload validation and deletion authorization insufficient](#c-18)
+- [C-19 — Credentials and sensitive parameters sent in query strings; DEBUG logging enabled](#c-19)
+- [C-20 — Schema/entity mismatch for `RETWEET` enum and schema portability issues (partially resolved)](#c-20)
+- [C-21 — Registration race / duplicate email possible; save conflicts surface as 500](#c-21)
+- [C-22 — Inconsistent error handling and HTTP status usage](#c-22)
+- [C-23 — Count endpoints load full rows instead of using count queries](#c-23)
+- [C-26 — Frontend request fan-out and stale-time configuration](#c-26)
+- [C-27 — Test coverage is effectively absent](#c-27)
+- [C-28 — Deployment, configuration, and environment handling gaps (partially resolved)](#c-28)
+- [C-29 — `UserPrincipal` hardcodes `ROLE_USER` authority regardless of assigned role](#c-29)
+- [C-30 — Unbounded in-memory operations and entity serialization risks](#c-30)
+
+**Potential risks**
+- [P-01 — Modularity test failure is inferred, not executed](#p-01)
+- [P-02 — WebSocket handshake authentication and delivery unverified](#p-02)
+- [P-03 — `joined_date` mapping behavior](#p-03)
+- [P-04 — Open Session in View masks lazy-loading bugs](#p-04)
+- [P-05 — Frontend optimistic/error state and 401 handling](#p-05)
+- [P-06 — Test/build environment requirements](#p-06)
+- [P-07 — Generic type/JSON serialization cycles when entities change](#p-07)
+
+**Optional improvements**
+- [O-01 — Replace entity-accepting/returning endpoints with request/response DTOs and Bean Validation](#o-01)
+- [O-02 — Adopt Spring Modulith events for decoupling notifications](#o-02)
+- [O-03 — Introduce database migrations (Flyway/Liquibase)](#o-03)
+- [O-04 — CI/CD and quality gates](#o-04)
+- [O-05 — Frontend performance cleanup](#o-05)
+- [O-06 — Observability and operations](#o-06)
+
+---
+
 ## 0. Changes applied after the initial audit
 
 Fully resolved findings (C-02, C-06, C-07, C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
@@ -18,13 +65,15 @@ Fully resolved findings (C-02, C-06, C-07, C-08, C-24, C-25, C-31) were removed 
 - **User DTO responses and password exposure fixed:** `GET /user/getUserByUserId` and `POST /user/updateUserProfile` now return `UserDTO` via `UserToDtoMapper` instead of the raw `User` entity. Added `@JsonIgnore` on `User.password` as defense in depth. Removed `password` and `role` from the frontend `User` response type.
 - **Account deletion connection cleanup fixed (C-06):** `ConnectionServiceImpl#deleteAllConnectionsByUserId` now performs one transactional bulk delete (`ConnectionRepository#deleteAllByUserId`: `followerId = :userId OR followeeId = :userId`) so both follower and followee rows are removed. Added `connections` foreign keys to `users(user_id)` with `ON DELETE CASCADE ON UPDATE CASCADE` plus a `followee_id` index in the MySQL and Neon scripts, and regenerated both `combined.sql` files. Posts and media remain untouched by account deletion, as intended.
 - **Followees and follow suggestions fixed (C-07):** `ConnectionServiceImpl#getUserFollowees` now reads the users the given user follows (`findAllByFollowerId`, mapping `followeeId`) instead of followers. `TimelineService#getFollowees` delegates to `getUserFollowees`, so `generateFollowSuggestions` passes actual followees to `getSuggestionsForFollowers` and excludes users the current user already follows (plus the user themself).
-- **Frontend WebSocket reload race fixed (no separate finding ID):** On reload, React StrictMode double-invoked the `App.tsx` effect. Cleanup called STOMP `disconnect()` while the old socket was still `CONNECTING`, causing `InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`; a stale connect callback could also subscribe on the newer socket before it opened. `SocketClient.tsx` now tracks the active STOMP client/subscription, closes connecting raw sockets safely without sending a frame, ignores stale callbacks, and subscribes only when `client.connected` is true and `ws.readyState === WebSocket.OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`. Frontend typecheck passed. C-11 (destination key mismatch) is separate and remains open.
+- **Frontend WebSocket reload race fixed (no separate finding ID):** On reload, React StrictMode double-invoked the `App.tsx` effect. Cleanup called STOMP `disconnect()` while the old socket was still `CONNECTING`, causing `InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`; a stale connect callback could also subscribe on the newer socket before it opened. `SocketClient.tsx` now tracks the active STOMP client/subscription, closes connecting raw sockets safely without sending a frame, ignores stale callbacks, and subscribes only when `client.connected` is true and `ws.readyState === WebSocket.OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`. Frontend typecheck passed. [C-11](#c-11) (destination key mismatch) is separate and remains open.
 
 Findings below are marked **[Partially resolved]** where some work was done; unmarked findings remain open as originally reported.
 
 ---
 
 ## 1. Confirmed problems
+
+<a id="c-01"></a>
 
 ### C-01 — Missing authorization and ownership checks on most write endpoints
 - **Severity:** Critical
@@ -44,6 +93,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Prevents account takeover/data tampering; makes API safe even if frontend hides controls.
 - **Potential regression risks:** Frontend currently sends many IDs and may rely on cross-user reads (e.g., viewing another profile, post, follower list). Read endpoints can remain open to authenticated users; write checks must be scoped carefully. Existing clients must stop relying on passing other users' IDs for writes.
 
+<a id="c-03"></a>
+
 ### C-03 — Spring Modulith boundary violations and dependency cycle
 - **Severity:** High
 - **Category:** Architecture / Module boundaries
@@ -59,6 +110,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Verifiable module boundaries, cycle-free dependency graph, easier extraction/refactoring.
 - **Potential regression risks:** JPA entity relationships across modules need careful migration (e.g., fetching post details for likes/bookmarks); changes touch serialized response shapes and queries.
 
+<a id="c-04"></a>
+
 ### C-04 — Unfollow is broken end-to-end (frontend URL vs backend mapping)
 - **Severity:** High
 - **Category:** Code quality / Potential bug (confirmed contract mismatch)
@@ -68,6 +121,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Update frontend URL to `/connection/deleteConnectionByFollowerAndFolloweeId`. Optionally add a backend alias or align naming. Also ensure errors are surfaced to the user.
 - **Expected benefits:** Unfollow works; follow counts and follower lists become correct again.
 - **Potential regression risks:** Low; verify query parameter order (`followerId`, `followeeId`) matches `UnfollowUser(followeeId, followerId)` call sites (`ProfilePage` passes IDs).
+
+<a id="c-05"></a>
 
 ### C-05 — Timeline is global, not personalized; visibility/follow graph ignored
 - **Severity:** High
@@ -79,6 +134,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Correct personalized feed and privacy enforcement; aligns README claims with behavior.
 - **Potential regression risks:** Query complexity and pagination; existing users may see fewer posts; needs indexes on `posts(user_id, created_at)` and `connections(follower_id)`.
 
+<a id="c-09"></a>
+
 ### C-09 — Media deletion contract mismatch between frontend and backend
 - **Severity:** Medium
 - **Category:** Code quality / Frontend-backend contract
@@ -88,6 +145,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Send `{ params: { imageUrl } }` from axios (or change backend to accept a JSON body, consistent with other endpoints). Add integration test for media deletion.
 - **Expected benefits:** Profile/background photo deletion works.
 - **Potential regression risks:** Low; coordinate with any other `deleteMedia` callers (currently only `EditProfileModal`).
+
+<a id="c-10"></a>
 
 ### C-10 — Multi-step write flows are not transactional
 - **Severity:** High
@@ -99,6 +158,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Atomicity and consistency; fewer connection round trips.
 - **Potential regression risks:** Lazy-loaded entity access outside transaction (especially JSON serialization after controller returns); external calls inside transactions can hold locks — restructure carefully and add tests.
 
+<a id="c-11"></a>
+
 ### C-11 — WebSocket notification delivery likely targets wrong user key
 - **Severity:** High (runtime severity; delivery failure **Unverified**)
 - **Category:** WebSocket / Notification delivery
@@ -108,6 +169,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Use a consistent user key: either send to `username` and subscribe `/user/{username}/notification`, or configure a custom `UserDestinationResolver`/principal that exposes userId consistently. Ensure STOMP handshake authenticates via HTTP session and add WebSocket message security/authorization. Add end-to-end WebSocket test.
 - **Expected benefits:** Working real-time notifications and immediate unread-count updates.
 - **Potential regression risks:** Changes to principal/destination naming require coordinated frontend update; older clients may break. Verify cross-origin cookie-based handshake works in browsers.
+
+<a id="c-12"></a>
 
 ### C-12 — N+1 query patterns and eager loading across backend
 - **Severity:** Medium
@@ -126,6 +189,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Fewer queries, better p95 latency, bounded memory.
 - **Potential regression risks:** DTO mapping changes response shape; join fetch pagination with collections requires `distinct` or two-step query to avoid in-memory pagination warnings.
 
+<a id="c-13"></a>
+
 ### C-13 — Missing indexes and foreign keys in SQL schema
 - **Severity:** Medium
 - **Category:** Database / Schema
@@ -143,6 +208,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Faster queries, referential integrity.
 - **Potential regression risks:** Adding FKs may fail on existing orphaned data (run cleanup first); unique email might reject existing duplicates; index build locks tables during migration.
 
+<a id="c-14"></a>
+
 ### C-14 — CSRF disabled while using cookie-based sessions with credentialed CORS
 - **Severity:** Medium
 - **Category:** Security / CSRF
@@ -152,6 +219,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Enable CSRF protection using Spring Security's cookie-to-header pattern (`CookieCsrfTokenRepository.withHttpOnlyFalse()` + axios `xsrf` config) or `SameSite=Strict/Lax` where compatible. Keep `allowCredentials(true)` only for the configured origin.
 - **Expected benefits:** Blocks cross-site request forgery while preserving SPA flow.
 - **Potential regression risks:** Requires frontend to send CSRF token and handle token refresh; `SameSite` change may affect cross-origin dev setups (different ports are same-site but cross-origin; verify deployment domains).
+
+<a id="c-15"></a>
 
 ### C-15 — Manual login does not rotate session ID (session fixation risk)
 - **Severity:** Medium
@@ -163,6 +232,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Mitigates session fixation; aligns with Spring Security best practices.
 - **Potential regression risks:** Frontend login flow reads response and then calls `/user/{username}`; session rotation is transparent if cookies are updated by response. Verify cookie attributes and CORS.
 
+<a id="c-16"></a>
+
 ### C-16 — Session cookie settings may break local HTTP development
 - **Severity:** Medium
 - **Category:** Configuration / Session security
@@ -172,6 +243,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Move cookie flags to environment/profile-specific configuration (`application-dev.properties` vs `application-prod.properties`); document HTTPS requirement for `SameSite=None; Secure`. Use `SameSite=Lax` with same-site deployment or consistent env override.
 - **Expected benefits:** Reliable local dev and explicit production security settings.
 - **Potential regression risks:** Production cross-origin cookies need `None; Secure`; splitting profiles must preserve those settings in deployment.
+
+<a id="c-17"></a>
 
 ### C-17 — Weak/absent server-side input validation and entity over-posting
 - **Severity:** High
@@ -183,15 +256,19 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Reliable 4xx responses, prevents mass assignment and malformed data.
 - **Potential regression risks:** Stricter validation may reject existing frontend payloads (e.g., empty post text for media-only posts, Giphy URL fields). Align DTO rules with UI behavior first.
 
+<a id="c-18"></a>
+
 ### C-18 — File upload validation and deletion authorization insufficient
 - **Severity:** Medium
 - **Category:** Security / File uploads
 - **Relevant files/classes:** `media/internal/controller/MediaController.java`, `media/internal/service/MediaServiceImpl.java`, `posting/posts/internal/service/PostServiceImpl.java#deletePostByPostId`
-- **Actual problem:** Backend checks only `multipartFile.isEmpty()`. No allow-list of MIME types/extensions, no magic-byte validation, no per-user upload quota, no size check below servlet 20MB, and `getBytes()` loads whole file into memory. `deleteMedia` accepts any URL and extracts a public ID after `/upload/` to delete from Cloudinary. `PostServiceImpl#deletePostByPostId` checks only `mediaUrl.contains("res.cloudinary")` before deleting; any authenticated user can supply an arbitrary postId/URLs (see C-01).
+- **Actual problem:** Backend checks only `multipartFile.isEmpty()`. No allow-list of MIME types/extensions, no magic-byte validation, no per-user upload quota, no size check below servlet 20MB, and `getBytes()` loads whole file into memory. `deleteMedia` accepts any URL and extracts a public ID after `/upload/` to delete from Cloudinary. `PostServiceImpl#deletePostByPostId` checks only `mediaUrl.contains("res.cloudinary")` before deleting; any authenticated user can supply an arbitrary postId/URLs (see [C-01](#c-01)).
 - **Why it matters:** Arbitrary file types can be uploaded and served from Cloudinary (abuse, malware hosting, quota exhaustion); IDOR on media deletion; memory pressure from 20MB reads.
 - **Recommended solution:** Validate content type and magic bytes, restrict types to image/video allow-list, enforce per-user limits, stream uploads, verify ownership before delete, keep Cloudinary API secret server-side (already server-side), consider signed upload or server-side URL allow-list; return explicit error statuses.
 - **Expected benefits:** Reduces abuse and storage abuse; safer memory use.
 - **Potential regression risks:** Legitimate GIF/video types might be rejected if allow-list incomplete; frontend Giphy URLs may be blocked if authenticated-download approach changes.
+
+<a id="c-19"></a>
 
 ### C-19 — Credentials and sensitive parameters sent in query strings; DEBUG logging enabled
 - **Severity:** Medium
@@ -202,6 +279,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Move credentials/profile changes to JSON request bodies over HTTPS; set logging levels per environment (INFO/WARN default); scrub sensitive fields from logs.
 - **Expected benefits:** Prevents credential leakage; cleaner logs.
 - **Potential regression risks:** Frontend and backend must be updated together for request bodies; update tests/docs accordingly.
+
+<a id="c-20"></a>
 
 ### C-20 — Schema/entity mismatch for `RETWEET` enum and schema portability issues **[Partially resolved]**
 - **Severity:** Medium
@@ -214,6 +293,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Consistent persistence, accurate documentation, fewer runtime surprises.
 - **Potential regression risks:** Schema migrations need existing data compatibility; changing MySQL enum affects schema; coordinate with API clients.
 
+<a id="c-21"></a>
+
 ### C-21 — Registration race / duplicate email possible; save conflicts surface as 500
 - **Severity:** Medium
 - **Category:** Database / Code quality
@@ -223,6 +304,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Add DB unique constraint on `email` (if business requires) and handle `DataIntegrityViolationException` as 409; make like/bookmark creation idempotent (`exists` check + unique constraint, or upsert semantics); wrap registration validation+insert in transaction; test concurrency.
 - **Expected benefits:** Reliable conflict handling and data consistency.
 - **Potential regression risks:** Existing duplicate emails would block constraint creation; frontend must handle 409 responses gracefully.
+
+<a id="c-22"></a>
 
 ### C-22 — Inconsistent error handling and HTTP status usage
 - **Severity:** Medium
@@ -234,6 +317,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Predictable API contract and easier frontend handling.
 - **Potential regression risks:** Frontend currently checks `result.data === "success"` in places (login, register) and handles responses loosely; update client alongside backend.
 
+<a id="c-23"></a>
+
 ### C-23 — Count endpoints load full rows instead of using count queries
 - **Severity:** Low
 - **Category:** Performance / Database
@@ -243,6 +328,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Add `long countByLikedPost_PostId(Long postId)` and `long countByBookmarkedPost_PostId(Long postId)` and return them.
 - **Expected benefits:** Cheap SQL `COUNT(*)`, lower memory.
 - **Potential regression risks:** Return type changes `int` ↔ `long` (JSON number compatible in JS); verify frontend numeric types.
+
+<a id="c-26"></a>
 
 ### C-26 — Frontend request fan-out and stale-time configuration
 - **Severity:** Medium
@@ -259,15 +346,19 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Fewer requests, faster UI, less server load.
 - **Potential regression risks:** Caching changes can make stale data visible after mutations; ensure mutation invalidation covers affected keys.
 
+<a id="c-27"></a>
+
 ### C-27 — Test coverage is effectively absent
 - **Severity:** High
 - **Category:** Testing
 - **Relevant files:** `backend/src/test/java/com/social/twitter/ModularityTest.java`, `backend/src/test/java/com/social/twitter/TwitterApplicationTests.java`; no frontend tests (`frontend/package.json` has no test script/dependency)
-- **Actual problem:** Only two tests exist: a modularity verification test (likely failing per C-03; **Unverified** execution) and a `@SpringBootTest` context load that requires a live MySQL datasource and environment placeholders. No unit, integration, controller, security, repository, WebSocket, or frontend tests cover authentication, ownership authorization, post/like/bookmark/follow/notification/timeline behavior.
-- **Why it matters:** Regressions go undetected; the known contract/logic bugs (C-04, C-09, C-11) could have been caught by basic tests; refactoring is unsafe.
+- **Actual problem:** Only two tests exist: a modularity verification test (likely failing per [C-03](#c-03); **Unverified** execution) and a `@SpringBootTest` context load that requires a live MySQL datasource and environment placeholders. No unit, integration, controller, security, repository, WebSocket, or frontend tests cover authentication, ownership authorization, post/like/bookmark/follow/notification/timeline behavior.
+- **Why it matters:** Regressions go undetected; the known contract/logic bugs ([C-04](#c-04), [C-09](#c-09), [C-11](#c-11)) could have been caught by basic tests; refactoring is unsafe.
 - **Recommended solution:** Add unit tests for services (Mockito) and integration tests (Testcontainers MySQL or H2 compatibility if schema adjusted; MockMvc with security context), contract tests for frontend axios calls, and WebSocket/STOMP integration test. Add frontend tests (Vitest + React Testing Library) for critical components. Make tests run in CI with required env stubs.
 - **Expected benefits:** Confidence in fixes and refactors, catches boundary violations early.
 - **Potential regression risks:** Tests requiring DB/Cloudinary env need Testcontainers/mocks; avoid brittle tests against exact response entities.
+
+<a id="c-28"></a>
 
 ### C-28 — Deployment, configuration, and environment handling gaps **[Partially resolved]**
 - **Severity:** Medium
@@ -287,6 +378,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Reliable local/prod setup, safer secrets handling, automated quality checks.
 - **Potential regression risks:** Changing env var names breaks existing deployment scripts; coordinate docs and deployment configs. Migrations must baseline existing databases.
 
+<a id="c-29"></a>
+
 ### C-29 — `UserPrincipal` hardcodes `ROLE_USER` authority regardless of assigned role
 - **Severity:** Low
 - **Category:** Security / Authorization design
@@ -296,6 +389,8 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Map `user.getRole().getRoleName()` to `SimpleGrantedAuthority` (support null/default carefully), or remove unused `ROLE_ADMIN` seed/role complexity.
 - **Expected benefits:** Correct future RBAC foundation.
 - **Potential regression risks:** Must ensure every user has non-null role at login, or handle null without breaking existing users; currently addUser sets ROLE_USER, but existing rows might lack mapping.
+
+<a id="c-30"></a>
 
 ### C-30 — Unbounded in-memory operations and entity serialization risks
 - **Severity:** Medium
@@ -311,18 +406,24 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 
 ## 2. Potential risks (require runtime verification or design decision)
 
+<a id="p-01"></a>
+
 ### P-01 — Modularity test failure is inferred, not executed
 - **Severity:** High if confirmed
 - **Category:** Testing / Architecture
-- **Files:** `backend/src/test/java/com/social/twitter/ModularityTest.java`, all boundary-violating imports in C-03
+- **Files:** `backend/src/test/java/com/social/twitter/ModularityTest.java`, all boundary-violating imports in [C-03](#c-03)
 - **Risk:** `ApplicationModules.verify()` likely fails on internal cross-module references and the `authentication` ↔ `orchestration` cycle. The test needs MySQL? `ApplicationModules.of(...)` typically inspects bytecode and can run without booting; however running `mvnw test` would also execute `TwitterApplicationTests` requiring MySQL/env (`REACT_WEBSITE_URL`, Cloudinary placeholders) unless skipped/configured. **Unverified** until run.
-- **Recommended action:** Run `mvnw -Dtest=ModularityTests test` in a prepared environment, capture exact violations, fix per C-03 before enabling CI gate.
+- **Recommended action:** Run `mvnw -Dtest=ModularityTests test` in a prepared environment, capture exact violations, fix per [C-03](#c-03) before enabling CI gate.
+
+<a id="p-02"></a>
 
 ### P-02 — WebSocket handshake authentication and delivery unverified
-- **Severity:** High if confirmed (see C-11)
+- **Severity:** High if confirmed (see [C-11](#c-11))
 - **Category:** WebSocket / Security
 - **Risk:** Even if principal key matched, browser WebSocket handshake needs the authenticated `HttpSession`/`JSESSIONID` cookie; cookie `Secure`+`SameSite=None` and cross-origin WebSocket behavior need runtime check. `AuthenticationPrincipalArgumentResolver` is registered but no `@MessageMapping` handlers exist. Confirm no inbound STOMP authorization and whether unauthenticated clients can connect to `/ws`.
 - **Recommended action:** Add STOMP integration tests with Spring's `WebSocketStompClient`, verify handshake with session, add channel security interceptors if inbound messages/subscriptions are allowed.
+
+<a id="p-03"></a>
 
 ### P-03 — `joined_date` mapping behavior
 - **Severity:** Low
@@ -331,11 +432,15 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Risk:** DB `joined_date` is `TIMESTAMP DEFAULT CURRENT_TIMESTAMP` while Java field is `LocalDate` with `insertable=false, updatable=false`. Hibernate conversion may truncate/time-zone shift; MySQL driver behavior for `LocalDate` + `TIMESTAMP` may require `hibernate.jdbc.time_zone` interplay. **Unverified** at runtime.
 - **Recommended action:** Prefer `DATE` column + `LocalDate`, or `Instant`/`LocalDateTime` + `TIMESTAMP`; test round-trip under configured UTC.
 
+<a id="p-04"></a>
+
 ### P-04 — Open Session in View masks lazy-loading bugs
 - **Severity:** Medium
 - **Category:** Performance / Transaction
-- **Risk:** Default `spring.jpa.open-in-view=true` keeps persistence context open during JSON serialization, so lazy relations work in controllers but cause N+1 and make transaction-boundary refactors (C-10) risk `LazyInitializationException`. **Unverified** whether disabling would break endpoints; many entity-returning endpoints likely rely on it.
+- **Risk:** Default `spring.jpa.open-in-view=true` keeps persistence context open during JSON serialization, so lazy relations work in controllers but cause N+1 and make transaction-boundary refactors ([C-10](#c-10)) risk `LazyInitializationException`. **Unverified** whether disabling would break endpoints; many entity-returning endpoints likely rely on it.
 - **Recommended action:** Migrate responses to DTOs/fetch plans first, then set `spring.jpa.open-in-view=false` and test.
+
+<a id="p-05"></a>
 
 ### P-05 — Frontend optimistic/error state and 401 handling
 - **Severity:** Medium
@@ -344,36 +449,52 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Risk:** Service wrappers often swallow errors or return `undefined`; no axios interceptor redirects to `/auth` on 401/403. Session expiry mid-use can cause silent failures or broken UI. Many components rely on `result.data` existing. **Unverified** exact user-visible behavior until tested in browser.
 - **Recommended action:** Add axios interceptors for error normalization/redirect, surface mutation errors via toasts, add error boundaries.
 
+<a id="p-06"></a>
+
 ### P-06 — Test/build environment requirements
 - **Severity:** Low
 - **Category:** Testing / Deployment
 - **Risk:** `mvnw test` likely fails in clean environments due to missing `REACT_WEBSITE_URL`/Cloudinary env placeholders and MySQL connection in `TwitterApplicationTests`. Docker build copies `mvnw` without ensuring executable permission; frontend build requires `.env`? `VITE_*` missing yields `undefined` base URL at runtime rather than build failure. **Unverified** on target platforms.
 - **Recommended action:** Provide test profile with mocked/embedded datasource and test properties, document env files, verify Docker build on Linux.
 
+<a id="p-07"></a>
+
 ### P-07 — Generic type/JSON serialization cycles when entities change
 - **Severity:** Low
 - **Category:** Maintainability
 - **Risk:** Bidirectional entity relationships are controlled by Jackson annotations (`@JsonManagedReference`/`@JsonBackReference` on `PostEntity`/`PostMediaEntity`, `@JsonIgnore` on likes/bookmarks, `@JsonIgnoreProperties` on `LikeEntity`/`BookmarkEntity` sides). Any new field/collection or removal of an annotation can introduce infinite recursion or lazy-loading errors. **Unverified** until entity changes are tested.
-- **Recommended action:** Move API boundaries to DTOs (C-30).
+- **Recommended action:** Move API boundaries to DTOs ([C-30](#c-30)).
 
 ---
 
 ## 3. Optional improvements
 
+<a id="o-01"></a>
+
 ### O-01 — Replace entity-accepting/returning endpoints with request/response DTOs and Bean Validation
 - Improves API stability, security (no mass assignment), and documentation. Use `@Valid` DTOs, mapstruct/manual mappers, and return DTOs consistently.
+
+<a id="o-02"></a>
 
 ### O-02 — Adopt Spring Modulith events for decoupling notifications
 - Replace direct `NotificationService` calls from `posts`, `likes`, `connections` with domain events (`@DomainEvents`/`ApplicationEventPublisher`) and `@ApplicationModuleListener` (optionally transactional outbox via `spring-modulith-events-jpa`). Removes synchronous coupling and enables module-level verification without notification dependency. Caveat: current `pom` includes starter-core/jpa but event externalization configuration is absent; add dependency/config intentionally.
 
+<a id="o-03"></a>
+
 ### O-03 — Introduce database migrations (Flyway/Liquibase)
 - Version schema changes, fix indexes/FKs/trigger/enums through migrations rather than manual scripts; baseline existing database.
+
+<a id="o-04"></a>
 
 ### O-04 — CI/CD and quality gates
 - Add GitHub Actions (or equivalent): backend `mvn verify` (with Testcontainers MySQL), frontend `npm ci && npm run lint && npm run build` (+ tests once added), Modulith verification, dependency/security scanning.
 
+<a id="o-05"></a>
+
 ### O-05 — Frontend performance cleanup
 - Centralize query keys/invalidation, batch or hydrate timeline/post responses, replace per-card count queries with embedded counts, set sensible `staleTime`, memoize IntersectionObserver, and lazy-load heavy dialogs (Giphy/emoji/editor).
+
+<a id="o-06"></a>
 
 ### O-06 — Observability and operations
 - Configure Actuator health/info exposure explicitly (protected or permitted appropriately), use structured logging with levels per profile, metrics for slow queries/WebSocket connections, set connection pool/timeouts, and document `/v3/api-docs` access if springdoc is kept.
@@ -382,19 +503,19 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 
 ## 4. Five most important engineering issues
 
-1. **C-01 — Missing authorization/ownership checks** across write endpoints (Critical). Direct horizontal privilege escalation; blocks safe production use.
-2. **C-03 — Modulith boundary violations and authentication ↔ orchestration cycle** (High). Violates the architecture premise and likely fails the existing `ModularityTests`; blocks safe evolution.
-3. **C-05 — Timeline is global and ignores follow graph/visibility** (High). Core product feature ("personalized timeline") does not exist as advertised; privacy flags are ignored.
-4. **C-10 — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **C-04/C-09** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
-5. **C-17 — Weak/absent server-side input validation and entity over-posting** (High). Client-supplied entities and unvalidated fields reach persistence, enabling tampering and inconsistent data.
+1. **[C-01](#c-01) — Missing authorization/ownership checks** across write endpoints (Critical). Direct horizontal privilege escalation; blocks safe production use.
+2. **[C-03](#c-03) — Modulith boundary violations and authentication ↔ orchestration cycle** (High). Violates the architecture premise and likely fails the existing `ModularityTests`; blocks safe evolution.
+3. **[C-05](#c-05) — Timeline is global and ignores follow graph/visibility** (High). Core product feature ("personalized timeline") does not exist as advertised; privacy flags are ignored.
+4. **[C-10](#c-10) — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **[C-04](#c-04)/[C-09](#c-09)** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
+5. **[C-17](#c-17) — Weak/absent server-side input validation and entity over-posting** (High). Client-supplied entities and unvalidated fields reach persistence, enabling tampering and inconsistent data.
 
 ## 5. Recommended remediation order
 
-1. **Stop active exposure and privilege escalation first:** C-01 (server-derived actor identity + ownership checks on all mutations). C-02 (DTO responses and `@JsonIgnore` password) was resolved in this revision. Add regression tests for cross-user write attempts.
-2. **Fix broken user-facing contracts quickly:** C-04 (unfollow URL), C-09 (media delete param) — small, low-risk changes with clear expected behavior. (C-06 connection cleanup on account deletion and C-07 followee/suggestion logic were fixed in earlier revisions; remaining items in this group are open.)
-3. **Establish data integrity:** C-10 transactions, C-21 race/duplicate handling, C-13 indexes/FKs, C-20 schema/entity alignment, and C-12 N+1 fixes. Introduce Flyway/Liquibase migrations (O-03/C-28 part) alongside schema changes.
-4. **Rework module boundaries:** C-03 (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), then make `ModularityTests` pass and add it to CI (C-27/O-04).
-5. **Fix security hardening and real-time behavior:** C-11 WebSocket principal/destination alignment + message security (verify with STOMP test), C-14 CSRF, C-15 session rotation, C-16 profile-specific cookie settings, C-17 validation/DTOs, C-18 upload validation, C-19 credential transport/logging.
-6. **Implement missing product behavior:** C-05 personalized/visibility-aware timeline, then frontend/backend performance work C-26/O-05, consistent errors C-22, and broad test coverage C-27.
+1. **Stop active exposure and privilege escalation first:** [C-01](#c-01) (server-derived actor identity + ownership checks on all mutations). C-02 (DTO responses and `@JsonIgnore` password) was resolved in this revision. Add regression tests for cross-user write attempts.
+2. **Fix broken user-facing contracts quickly:** [C-04](#c-04) (unfollow URL), [C-09](#c-09) (media delete param) — small, low-risk changes with clear expected behavior. (C-06 connection cleanup on account deletion and C-07 followee/suggestion logic were fixed in earlier revisions; remaining items in this group are open.)
+3. **Establish data integrity:** [C-10](#c-10) transactions, [C-21](#c-21) race/duplicate handling, [C-13](#c-13) indexes/FKs, [C-20](#c-20) schema/entity alignment, and [C-12](#c-12) N+1 fixes. Introduce Flyway/Liquibase migrations ([O-03](#o-03)/[C-28](#c-28) part) alongside schema changes.
+4. **Rework module boundaries:** [C-03](#c-03) (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), then make `ModularityTests` pass and add it to CI ([C-27](#c-27)/[O-04](#o-04)).
+5. **Fix security hardening and real-time behavior:** [C-11](#c-11) WebSocket principal/destination alignment + message security (verify with STOMP test), [C-14](#c-14) CSRF, [C-15](#c-15) session rotation, [C-16](#c-16) profile-specific cookie settings, [C-17](#c-17) validation/DTOs, [C-18](#c-18) upload validation, [C-19](#c-19) credential transport/logging.
+6. **Implement missing product behavior:** [C-05](#c-05) personalized/visibility-aware timeline, then frontend/backend performance work [C-26](#c-26)/[O-05](#o-05), consistent errors [C-22](#c-22), and broad test coverage [C-27](#c-27).
 
-Suggested order rationale: items 1–2 remove active security exposure and restore visibly broken features with small diffs; 3–4 stabilize persistence and the architectural foundation before larger refactors; 5 hardens attack surface; 6 adds missing behavior and operational maturity once the foundation is safe. Each step should include tests (C-27) before proceeding.
+Suggested order rationale: items 1–2 remove active security exposure and restore visibly broken features with small diffs; 3–4 stabilize persistence and the architectural foundation before larger refactors; 5 hardens attack surface; 6 adds missing behavior and operational maturity once the foundation is safe. Each step should include tests ([C-27](#c-27)) before proceeding.
