@@ -15,7 +15,7 @@ public class TimelineService {
     private final ConnectionService connectionService;
 
     public List<Long> getFollowees(Long userId){
-        return connectionService.getUserFollowers(userId).stream().toList();
+        return connectionService.getUserFollowees(userId).stream().toList();
     }
 
 }

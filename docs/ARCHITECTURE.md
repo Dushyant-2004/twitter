@@ -139,7 +139,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `ConnectionController` | `/connection` add/delete/get relationships |
-| `ConnectionServiceImpl` | CRUD on `ConnectionRepository`; follow creates notification; computes follower/followee sets; transactional bulk delete for both follower and followee rows on account deletion. Defect: `getUserFollowees` misuses `getFollowersOfAUser` |
+| `ConnectionServiceImpl` | CRUD on `ConnectionRepository`; follow creates notification; computes follower/followee sets; transactional bulk delete for both follower and followee rows on account deletion |
 | `ConnectionEntity` | `connections(connection_id, follower_id, followee_id)` |
 | `FollowerFolloweeDTO` | `followerList` and `followeeList` of `ConnectionEntity` |
 
@@ -196,7 +196,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `TimelineController` | `/timeline/generate` calls `PostService#getPostsForTimeline(page, size)` directly; `/timeline/generateFollowSuggestions` calls `TimelineService#getFollowees` then `UserService#getSuggestionsForFollowers`; `/timeline/getSearchResult` combines `getUserSearchResult` and `getPostResults` into `SearchResult` |
-| `TimelineService` | `getFollowees` calls `ConnectionService#getUserFollowers` |
+| `TimelineService` | `getFollowees` calls `ConnectionService#getUserFollowees` |
 | `SearchResult` | Holds `List<Long> users` and `List<Long> posts` |
 
 ### orchestration
@@ -444,10 +444,9 @@ sequenceDiagram
 ```
 
 - `GET /connection/getUserConnections?userId=` returns `{followerList, followeeList}` where `followerList` is `findAllByFolloweeId(userId)` (rows for users following `userId`) and `followeeList` is `findAllByFollowerId(userId)` (rows for users `userId` follows). This one endpoint is correctly computed.
-- `getUserFollowees(userId)` and `getUserFollowers(userId)` both read `findAllByFolloweeId(userId)`:
-  - `getUserFollowers` maps `followerId` → correct.
-  - `getUserFollowees` maps `followeeId` → returns the user's followees? No: rows where followee = userId are followers, mapping `followeeId` yields `userId` repeated. It effectively returns followers' target IDs (the user itself), not who the user follows. This is a confirmed defect.
-- `generateFollowSuggestions` calls `TimelineService#getFollowees`, which calls `getUserFollowers` (not `getUserFollowees`), then `UserService#getSuggestionsForFollowers` excludes those IDs. Result: suggestions exclude users who follow the current user rather than users the current user follows.
+- `getUserFollowers(userId)` reads `findAllByFolloweeId(userId)` and maps `followerId` → users following `userId`.
+- `getUserFollowees(userId)` reads `findAllByFollowerId(userId)` and maps `followeeId` → users `userId` follows.
+- `generateFollowSuggestions` calls `TimelineService#getFollowees` → `ConnectionService#getUserFollowees`, then `UserService#getSuggestionsForFollowers` excludes the current user and those actual followees before returning up to 4 random candidates.
 - `deleteAllConnectionsByUserId` runs one `@Transactional` bulk JPQL delete (`ConnectionRepository#deleteAllByUserId`: `followerId = :userId OR followeeId = :userId`), removing both follower and followee rows.
 - `connections` table has unique `(follower_id, followee_id)`, `CHECK (follower_id <> followee_id)`, a `followee_id` index, and FKs to `users(user_id)` with `ON DELETE CASCADE ON UPDATE CASCADE` in both MySQL and Neon scripts.
 

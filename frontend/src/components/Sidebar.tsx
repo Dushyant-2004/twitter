@@ -138,7 +138,7 @@ export default function Sidebar({userInfo}: UserInfoProp) {
                     {
                         showDialogBox && 
                         <div className='sidebarDialogBox'>
-                            <div className='sidebarLogoutBox' onClick={()=> navigate(`/${userInfo?.username}`) }>
+                            <div className='sidebarLogoutBox' onClick={()=> {navigate(`/${userInfo?.username}`); setShowDialogBox(false);} }>
                                 <LogOut/> View Profile 
                             </div>
                             <div className='sidebarLogoutBox' onClick={()=> logout()}>

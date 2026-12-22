@@ -96,7 +96,7 @@ public class ConnectionServiceImpl implements ConnectionService {
 
     @Override
     public Set<Long> getUserFollowees(Long userId) {
-        Set<Long> followees = getFollowersOfAUser(userId)
+        Set<Long> followees = getUsersFollowedByUser(userId)
                 .stream()
                 .map(ConnectionEntity::getFolloweeId)
                 .collect(Collectors.toSet());

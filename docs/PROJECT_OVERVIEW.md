@@ -187,7 +187,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 - `ConnectionController` (`/connection`): add, delete by id/entity/follower+followee, `getUserConnections` (returns `FollowerFolloweeDTO`), `getUserConnectionsList` (followees plus self).
 - `ConnectionServiceImpl`: saves connections and triggers `NotificationService#createFollowNotification`; getters for followers/followees.
 - Entity `ConnectionEntity` (`connections`: `connection_id`, `follower_id`, `followee_id`).
-- Known defect: `getUserFollowees` reads `findAllByFolloweeId` and returns those followees rather than the user's followees. `deleteAllConnectionsByUserId` now deletes both follower and followee rows in one transaction.
+- `getUserFollowees` reads `findAllByFollowerId` and maps `followeeId`; `getUserFollowers` reads `findAllByFolloweeId` and maps `followerId`. `deleteAllConnectionsByUserId` deletes both follower and followee rows in one transaction.
 
 ### media
 - `CloudinaryConfig` builds a `Cloudinary` bean from `cloudinary.cloud_name`, `cloudinary.api_key`, `cloudinary.api_secret`.
@@ -217,8 +217,8 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 - `WebSocketConfig`: STOMP endpoint `/ws` (SockJS commented out), simple broker `/user`, app prefix `/app`, user destination prefix `/user`, JSON message converter, principal argument resolver allowed origin `twitter.frontend-url`.
 
 ### timeline
-- `TimelineController` (`/timeline`): `generate` delegates to `PostService#getPostsForTimeline(page, size)`; `generateFollowSuggestions` (uses `TimelineService#getFollowees`, which actually calls `getUserFollowers`, then asks `UserService#getSuggestionsForFollowers`); `getSearchResult` returns `SearchResult(userIds, postIds)`.
-- `TimelineService`: `getFollowees` delegates to `ConnectionService#getUserFollowers`.
+- `TimelineController` (`/timeline`): `generate` delegates to `PostService#getPostsForTimeline(page, size)`; `generateFollowSuggestions` calls `TimelineService#getFollowees` and passes the result to `UserService#getSuggestionsForFollowers`; `getSearchResult` returns `SearchResult(userIds, postIds)`.
+- `TimelineService`: `getFollowees` delegates to `ConnectionService#getUserFollowees`.
 - `SearchResult` record/class under `timeline.internal.entity`.
 
 ### orchestration
@@ -326,7 +326,7 @@ The existing `README.md` does not match the implementation in several places:
 | "includes ... open-feign clients" (line 16) | No Feign or OpenFeign dependency/client exists anywhere in backend |
 | "MySQL triggers (initially)" / tech stack mentions MySQL triggers (lines 16, 48) | Only one trigger script exists, and it references a non-existent column (`created_at`) so it cannot be created/run as-is; the app does not rely on triggers |
 | "Personalized timeline with ... private likes" (line 254) | `/timeline/generate` returns all posts globally, newest-first; likes/bookmarks are retrieved via separate public-by-userId endpoints; no privacy filtering exists |
-| Suggested people algorithm: "All users – Followed users = Not Followed" (lines 232-237) | Backend `generateFollowSuggestions` passes `ConnectionService#getUserFollowers(userId)` (actually followers, and `getUserFollowees` itself returns followers due to bug) into `getSuggestionsForFollowers`, so suggestions exclude followers rather than followees; also loads all users and shuffles 4 |
+| Suggested people algorithm: "All users – Followed users = Not Followed" (lines 232-237) | Matches now: `generateFollowSuggestions` → `ConnectionService#getUserFollowees` (`findAllByFollowerId`, maps `followeeId`) → `getSuggestionsForFollowers` excludes current user and actual followees; still loads all users and shuffles 4 (performance tracked separately) |
 | Backend env setup lists only Cloudinary variables (lines 186-192) | `twitter.frontend-url=${REACT_WEBSITE_URL}` is required; missing `REACT_WEBSITE_URL` fails startup during property resolution |
 | License badge says MIT (line 11), while License section says "All Rights Reserved" and links `./LICENSE` | No `LICENSE` file exists in the repository; badge and text contradict each other |
 | Tech stack "Frontend: React, Vite, TanStack Query, React Easy Crop" | Accurate but incomplete; also includes React Router 7, axios, STOMP WebSocket client, MUI, Giphy, etc. |

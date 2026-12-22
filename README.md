@@ -35,6 +35,7 @@ For detailed documentation see:
   - **Fix:** `SocketClient.tsx` now closes connecting raw sockets safely without sending a frame, ignores callbacks from stale clients, and subscribes only when the client is connected and the WebSocket is `OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`.
 - User endpoints (`/user/getUserByUserId`, `/user/updateUserProfile`) now return `UserDTO` instead of the raw `User` entity; `User.password` is `@JsonIgnore`; removed `password` and `role` from frontend `User` type.
 - Account deletion now removes follow relationships in both directions with one transactional bulk delete; `connections` has cascade foreign keys to `users` and a `followee_id` index in the MySQL and Neon scripts. Posts and media from deleted accounts remain, as intended.
+- Fixed follow suggestions: `getUserFollowees` now reads users the given user follows (`findAllByFollowerId`, mapping `followeeId`) instead of followers; `TimelineService#getFollowees` uses it, so `generateFollowSuggestions` excludes users already followed rather than followers.
 
 ## Demo Video
 ![hippo](./output/demo-twitter.gif)
@@ -297,7 +298,7 @@ Create an account and start using the application.
 
 ### 🔹 Suggested People to Follow
 1. The suggestions endpoint returns up to 4 suggested user IDs per request.
-2. The current implementation excludes the user's followers rather than followees; see `docs/AUDIT_REPORT.md` (finding C-07) for details.
+2. The endpoint excludes the current user and users they already follow, then picks up to 4 random candidates.
 
 ### 🔹 Settings Page Includes
 - Change username
