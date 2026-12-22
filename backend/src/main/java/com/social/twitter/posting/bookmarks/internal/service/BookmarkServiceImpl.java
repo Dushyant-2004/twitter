@@ -6,6 +6,7 @@ import com.social.twitter.posting.bookmarks.internal.repository.BookmarkReposito
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -51,17 +52,9 @@ public class BookmarkServiceImpl implements BookmarkService {
     }
 
     @Override
+    @Transactional
     public void deleteAllBookmarksByUserId(Long userId) {
-        try {
-            List<BookmarkEntity> bookmarkEntities = getAllBookmarksDescendingOrder(userId);
-            for (BookmarkEntity bookmarkEntity: bookmarkEntities){
-                String result = removeBookmark(userId, bookmarkEntity.getBookmarkedPost().getPostId());
-                log.debug("Bookmark removal result for post {}: {}", bookmarkEntity.getBookmarkedPost().getPostId(), result);
-            }
-            log.info("Deleted all bookmark entities for user {}", userId);
-        }
-        catch (Exception e){
-            log.error("Failed to delete bookmark entities for user {}", userId, e);
-        }
+        int deletedBookmarks = bookmarkRepository.deleteAllByUserId(userId);
+        log.info("Deleted {} bookmark entities for user {}", deletedBookmarks, userId);
     }
 }

@@ -1,16 +1,22 @@
 package com.social.twitter.authentication.internal.controller;
 
+import com.social.twitter.authentication.AuthenticatedUser;
+import com.social.twitter.authentication.internal.dto.DeleteAccountRequest;
 import com.social.twitter.authentication.internal.entity.UpdatedUser;
 import com.social.twitter.authentication.internal.entity.User;
 import com.social.twitter.authentication.internal.entity.UserDTO;
 import com.social.twitter.authentication.internal.entity.UserToDtoMapper;
 import com.social.twitter.authentication.UserService;
-import com.social.twitter.orchestration.OrchestrationService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -21,7 +27,6 @@ public class UserController {
 
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
-    private final OrchestrationService orchestrationService;
 
     // get the current logged-in user information from this endpoint
     @GetMapping("/me")
@@ -111,29 +116,37 @@ public class UserController {
     }
 
     @PostMapping("/deleteAccount")
-    public String deleteAccount(@RequestParam String username, @RequestParam String password) {
-        User userEntity = userService.getUserByUsername(username);
-        if (userEntity != null) {
-            if (!passwordEncoder.matches(password, userEntity.getPassword())) {
-                return "failure: incorrect password";
-            }
-            try {
-                // do not delete the posts, replies, quote posts of a user when they delete their account
-                // instead delete the likes and bookmarks done by that user.
-                // then delete the user account.
-                // however the following service layer deletes the likes and connection entities.
-                // this is done because using the like and bookmark services directly causes the
-                // modularity test case to fail and give cyclic dependency error
-                orchestrationService.deleteUserAccountAndLikesAndConnections(userEntity.getUserId());
-                userService.deleteUser(userEntity);
-                return "success";
-            } catch (Exception e) {
-                log.error("Failed to delete account for user {}", username, e);
-                return "failure: could not delete";
-            }
-        } else {
+    public String deleteAccount(@Valid @RequestBody DeleteAccountRequest request,
+                                HttpServletRequest httpRequest,
+                                HttpServletResponse httpResponse) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof AuthenticatedUser authenticatedUser)
+                || authenticatedUser.getUserId() == null) {
             return "failure: user not found";
         }
+
+        User userEntity = userService.getUserByUserId(authenticatedUser.getUserId());
+        if (userEntity == null) {
+            return "failure: user not found";
+        }
+
+        if (!passwordEncoder.matches(request.password(), userEntity.getPassword())) {
+            return "failure: incorrect password";
+        }
+
+        try {
+            // Posts, replies, quote posts and their media are intentionally preserved.
+            userService.deleteUserAccount(userEntity.getUserId());
+        } catch (Exception e) {
+            log.error("Failed to delete account for user {}", userEntity.getUserId(), e);
+            return "failure: could not delete";
+        }
+
+        // Invalidate the session only after the deletion transaction has committed.
+        new SecurityContextLogoutHandler().logout(httpRequest, httpResponse, authentication);
+        new CookieClearingLogoutHandler("JSESSIONID").logout(httpRequest, httpResponse, authentication);
+        return "success";
     }
 
 }

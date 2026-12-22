@@ -7,7 +7,6 @@ import com.social.twitter.posting.posts.internal.entity.PostMediaEntity;
 import com.social.twitter.posting.posts.PostMediaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
@@ -17,7 +16,6 @@ import java.util.Set;
 @RestController
 @RequestMapping("/post")
 @RequiredArgsConstructor
-@Slf4j
 public class PostController {
 
     private final PostService postService;
@@ -84,21 +82,6 @@ public class PostController {
     @GetMapping("/getPostResults")
     public List<Long> getPostResults(@RequestParam String input){
         return postService.getPostResults(input);
-    }
-
-    @PostMapping("/deletePostsOfUser")
-    public String deleteAllPostsOfUser(@RequestParam Long userId){
-        try {
-            List<PostEntity> posts = postService.getUsersPosts(userId);
-            for (PostEntity post: posts){
-                postService.deletePostByPostId(post.getPostId());
-            }
-            return "success";
-        }
-        catch (Exception e){
-            log.error("Failed to delete posts for user {}", userId, e);
-            return "failure";
-        }
     }
 
 }

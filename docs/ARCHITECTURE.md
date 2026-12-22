@@ -124,10 +124,10 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 |---|---|
 | `authentication.internal.config.SecurityConfig` | Defines `BCryptPasswordEncoder`, `AuthenticationManager`, `DaoAuthenticationProvider` using `CustomUserDetailsService`, CORS configuration from `twitter.frontend-url`, statelessness disabled via `SessionCreationPolicy.IF_REQUIRED`, CSRF disabled, logout handler, URL authorization rules |
 | `authentication.internal.controller.AuthController` | `/auth/register`, `/auth/login`, `/auth/validate`; manual `SecurityContext` persistence into `HttpSession` on login; password regex validation |
-| `authentication.internal.controller.UserController` | `/user/*` profile, session identity, availability, settings, account deletion endpoints |
+| `authentication.internal.controller.UserController` | `/user/*` profile, session identity, availability, settings, account deletion endpoints. `POST /user/deleteAccount` accepts JSON `{ "password": "..." }`, derives the actor from the authenticated `AuthenticatedUser` principal, verifies the password before mutation, calls transactional `UserService#deleteUserAccount`, then invalidates the session/security context |
 | `authentication.internal.controller.MiscController` | Public `GET /misc` health-ish endpoint returning `"OK"` |
 | `authentication.internal.service.CustomUserDetailsService` | Loads `User` by username, returns `UserPrincipal` |
-| `authentication.internal.service.UserServiceImpl` | User CRUD, BCrypt encoding on registration, defaults (role `ROLE_USER`, enabled, joined date), suggestions (all users minus supplied list, shuffled, limit 4), search |
+| `authentication.internal.service.UserServiceImpl` | User CRUD, BCrypt encoding on registration, defaults (role `ROLE_USER`, enabled, joined date), suggestions (all users minus supplied list, shuffled, limit 4), search; transactional `deleteUserAccount` runs cleanup orchestration, deletes `users_roles` link rows, then deletes the user |
 | `authentication.internal.service.RoleServiceImpl` | Lookup `Role` by name |
 | `authentication.internal.entity.User` | JPA entity for `users`, eager `@OneToOne` `Role` via `users_roles`, field constraints; password stored hashed; `joinedDate` DB-managed (`insertable=false, updatable=false`) |
 | `UserPrincipal` | Implements `UserDetails` and public `AuthenticatedUser`; HTTP username = user.username, password = stored hash, authorities = `ROLE_USER` always; `getUserId()` exposes immutable numeric ID for WebSocket principal naming |
@@ -165,7 +165,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 
 | Class | Responsibility |
 |---|---|
-| `PostController` | `/post` endpoints; injects `PostService` and `PostMediaService` |
+| `PostController` | `/post` endpoints; injects `PostService` and `PostMediaService`. No delete-all-posts-for-user endpoint; account deletion preserves posts/replies/quotes/media |
 | `QuoteRetweetController` | `/quote/getQuotedCount`, `/quote/getQuotedPosts` |
 | `PostServiceImpl` | `addPost` persists and triggers notifications (mentions parsed by splitting on spaces, quote notification, reply notification); user post queries; `deletePostByPostId` deletes Cloudinary media for URLs containing `res.cloudinary`, deletes `post_media` rows and post; timeline query page of all posts sorted `createdAt desc`; search by text; quote/reply queries |
 | `PostMediaServiceImpl` | Post media persistence helpers (used by `/post/addMedia`) |
@@ -180,7 +180,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `LikeController` | `/like` endpoints; count implemented as loading all rows and calling `.size()`; delete loads by post+user then deletes; trusts client-provided IDs |
-| `LikeServiceImpl` | Saves a `LikeEntity` (trusting supplied `likedPost` and `likedByUserId`), creates like notification when `likedByUserId != likedPost.userId`; fetches likes; `getLikedPostEntityByUserId` loops over likes and re-queries each post (N+1); bulk delete loops over rows |
+| `LikeServiceImpl` | Saves a `LikeEntity` (trusting supplied `likedPost` and `likedByUserId`), creates like notification when `likedByUserId != likedPost.userId`; fetches likes; `getLikedPostEntityByUserId` loops over likes and re-queries each post (N+1); transactional bulk account-deletion delete via `LikeRepository#deleteAllByUserId` propagates failures |
 | `LikeEntity` | `likes` with unique `(liked_by_user_id, liked_post_id)`, lazy `@ManyToOne` to `PostEntity`, `likedAt` timestamp |
 
 ### posting.bookmarks
@@ -188,7 +188,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `BookmarkController` | `/bookmark` endpoints; count loads all rows; `getPostEntityBasedOnBookmarks` loops bookmarks and calls `PostService#findPostByPostId` per bookmark (N+1) |
-| `BookmarkServiceImpl` | Add/remove/list bookmarks; bulk delete loops calling `removeBookmark` |
+| `BookmarkServiceImpl` | Add/remove/list bookmarks; transactional bulk account-deletion delete via `BookmarkRepository#deleteAllByUserId` propagates failures |
 | `BookmarkEntity` | `bookmarks` with unique `(bookmarked_by_user_id, bookmarked_post_id)`, lazy `@ManyToOne` to `PostEntity`, `bookmarkedAt` timestamp |
 
 ### timeline
@@ -204,7 +204,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | Class | Responsibility |
 |---|---|
 | `OrchestrationService` | Declares `deleteUserAccountAndLikesAndConnections(Long userId)` |
-| `OrchestrationServiceImpl` | Calls likes, bookmarks, connections bulk-delete methods; no `@Transactional` |
+| `OrchestrationServiceImpl` | `@Transactional`; calls likes, bookmarks, and connections bulk-delete methods and lets failures propagate |
 
 ## 4. Request lifecycle
 
@@ -672,14 +672,15 @@ Notes on mapping versus DDL:
 
 - Spring Data JPA repository methods are transactional by default (`SimpleJpaRepository`), so individual `save`/`delete`/`find` calls run in their own transactions.
 - Explicit annotations:
-  - `UserServiceImpl#deleteUser(User)` uses `jakarta.transaction.Transactional`.
+  - `UserServiceImpl#deleteUserAccount` uses Spring `@Transactional` and covers orchestration cleanup (likes, bookmarks, connections), `users_roles` link deletion, and user deletion in one transaction; cleanup failures propagate and roll back. `UserController#deleteAccount` invalidates the session only after this call returns successfully.
+  - `OrchestrationServiceImpl#deleteUserAccountAndLikesAndConnections`, `LikeServiceImpl#deleteAllLikesByUserId`, `BookmarkServiceImpl#deleteAllBookmarksByUserId`, and `ConnectionServiceImpl#deleteAllConnectionsByUserId` are `@Transactional` and join the account-deletion transaction via default propagation.
   - `NotificationController#getUnreadNotificationsCount` uses `org.springframework.transaction.annotation.Transactional(readOnly = true)`.
-- No other service/controller methods are `@Transactional`, including multi-step operations:
+- Other multi-step operations remain non-transactional:
   - `AuthController#register` (uniqueness check then insert) — race condition possible.
-  - `UserController#deleteAccount`: orchestration cleanup (likes, bookmarks, transactional connection delete) then user delete — each cleanup call independent; partial deletion possible with no rollback across the whole flow.
   - `PostServiceImpl#addPost` (save post, then notifications) and `deletePostByPostId` (delete media rows, delete post, external Cloudinary calls).
-  - `ConnectionServiceImpl#addConnection` (save + notification); `deleteAllConnectionsByUserId` is now `@Transactional` (C-06 fix).
-  - `LikeServiceImpl#saveLikeEntity`, `BookmarkServiceImpl#removeBookmark`, bulk delete helpers.
+  - `ConnectionServiceImpl#addConnection` (save + notification).
+  - `LikeServiceImpl#saveLikeEntity`, `BookmarkServiceImpl#removeBookmark`.
+- Notifications referencing a deleted user are left untouched (`notified_user_id` / `triggered_by_user_id` have no FK); consumers may see rows pointing to a missing user ID.
 - JPA `open-in-view` default is enabled (Spring Boot default true, not overridden), so lazy loads during DTO mapping/JSON serialization still work on the request thread (leading to N+1 queries).
 - No `@Transactional(propagation/rollbackFor)` customization, no optimistic locking (`@Version`), and no outbox/event publication.
 

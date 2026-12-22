@@ -6,6 +6,7 @@ import com.social.twitter.posting.bookmarks.BookmarkService;
 import com.social.twitter.posting.likes.LikeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @RequiredArgsConstructor
 @Service
@@ -16,14 +17,11 @@ public class OrchestrationServiceImpl implements OrchestrationService {
     private final ConnectionService connectionService;
 
     @Override
+    @Transactional
     public void deleteUserAccountAndLikesAndConnections(Long userId) {
-        try {
-            likeService.deleteAllLikesByUserId(userId);
-            bookmarkService.deleteAllBookmarksByUserId(userId);
-            connectionService.deleteAllConnectionsByUserId(userId);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        likeService.deleteAllLikesByUserId(userId);
+        bookmarkService.deleteAllBookmarksByUserId(userId);
+        connectionService.deleteAllConnectionsByUserId(userId);
     }
 
 }

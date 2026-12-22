@@ -40,12 +40,3 @@ export async function getRepliesToPost(postId: number): Promise<AxiosResponse<Po
         withCredentials: true
     });
 }
-
-export async function deleteAllUsersPosts(userId: number) {
-    return await axios.post(`${SPRING_BOOT_LOCALHOST}/post/deletePostsOfUser`,
-        {},{
-            params: {userId},
-            withCredentials: true
-        }
-    )
-}

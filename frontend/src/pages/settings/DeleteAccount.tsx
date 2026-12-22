@@ -5,7 +5,6 @@ import "@styles/pages-styles/SettingsPage.css";
 import { useAuth } from "@/context/AuthContext";
 import { deleteUserAccount } from "@/api/service/UserService";
 import { toast } from "react-toastify";
-import { deleteAllUsersPosts } from "@/api/service/PostingService";
 
 export default function DeleteAccount() {
     useEffect(() => { document.title = "Settings" }, []);
@@ -14,31 +13,29 @@ export default function DeleteAccount() {
     const authUser = session.user;
 
     const [passwordForDeleting, setPasswordForDeleting] = useState<string>("");
+    const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
     async function deleteAccount() {
+        if (!authUser || !passwordForDeleting || isDeleting) {
+            return;
+        }
         try {
-            if (authUser && passwordForDeleting) {
-                const deletingPostsResult = await deleteAllUsersPosts(authUser.userId);
-                console.log(deletingPostsResult);
-                if (deletingPostsResult.data === "success") {
-                    const deletingAccountResult = await deleteUserAccount(authUser.username, passwordForDeleting);
-                    console.log("THIS ISTHE ACCOUNT RESULT - ", deletingAccountResult);
-                    if (deletingAccountResult.data === "success") {
-                        setSession({ user: null, isLoggedIn: false });
-                        navigate("/auth");
-                        toast("Your account has been deleted successfully.");
-                    } else if (deletingAccountResult.data === "failure: incorrect password") {
-                        toast("Incorrect password. Account not deleted.");
-                    } else {
-                        toast("Failed to delete your account.");
-                    }
-                } else {
-                    toast("Failed to delete user’s posts, account not deleted.");
-                }
+            setIsDeleting(true);
+            const deletingAccountResult = await deleteUserAccount(passwordForDeleting);
+            if (deletingAccountResult.data === "success") {
+                setSession({ user: null, isLoggedIn: false });
+                navigate("/auth");
+                toast("Your account has been deleted successfully.");
+            } else if (deletingAccountResult.data === "failure: incorrect password") {
+                toast("Incorrect password. Account not deleted.");
+            } else {
+                toast("Failed to delete your account.");
             }
         } catch (error) {
             console.error(error);
             toast("An error occurred while deleting your account.");
+        } finally {
+            setIsDeleting(false);
         }
     }
 
@@ -78,9 +75,9 @@ export default function DeleteAccount() {
                         />
                         <button
                             className="formSubmitButton"
-                            disabled={!passwordForDeleting ? true : false}
+                            disabled={!passwordForDeleting || isDeleting}
                             type="submit"
-                        >Delete</button>
+                        >{isDeleting ? "Deleting..." : "Delete"}</button>
                     </div>
                 </form>
             </div>

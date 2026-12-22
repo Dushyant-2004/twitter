@@ -15,7 +15,7 @@ public interface UserService {
     User updateUser(User user);
     User getUserByUsername(String username);
     User getUserByEmail(String email);
-    void deleteUser(User user);
+    void deleteUserAccount(Long userId);
     List<Long> getSuggestionsForFollowers(List<Long> followees, Long userId);
     List<Long> getUserSearchResult(String input);
 }

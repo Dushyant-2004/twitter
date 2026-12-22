@@ -7,11 +7,12 @@ import com.social.twitter.authentication.internal.entity.UpdatedUser;
 import com.social.twitter.authentication.internal.entity.User;
 import com.social.twitter.authentication.internal.repository.RoleRepository;
 import com.social.twitter.authentication.internal.repository.UserRepository;
-import jakarta.transaction.Transactional;
+import com.social.twitter.orchestration.OrchestrationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -24,6 +25,7 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RoleRepository roleRepository;
+    private final OrchestrationService orchestrationService;
 
     @Value("${twitter.profile-photo}")
     private String DEFAULT_PROFILE_PHOTO;
@@ -103,8 +105,13 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public void deleteUser(User user) {
-        userRepository.delete(user);
+    public void deleteUserAccount(Long userId) {
+        if (userId == null || !userRepository.existsById(userId)) {
+            throw new IllegalArgumentException("User not found: " + userId);
+        }
+        orchestrationService.deleteUserAccountAndLikesAndConnections(userId);
+        userRepository.deleteUserRolesByUserId(userId);
+        userRepository.deleteById(userId);
     }
 
     @Override

@@ -9,6 +9,7 @@ import com.social.twitter.posting.posts.internal.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -83,16 +84,9 @@ public class LikeServiceImpl implements LikeService {
     }
 
     @Override
+    @Transactional
     public void deleteAllLikesByUserId(Long userId) {
-        try {
-            List<LikeEntity> likeEntities = getLikeEntityByLikedUserId(userId);
-            for (LikeEntity likeEntity: likeEntities){
-                deleteByLikeEntity(likeEntity);
-            }
-            log.info("Deleted all like entities for user {}", userId);
-        }
-        catch (Exception e){
-            log.error("Failed to delete like entities for user {}", userId, e);
-        }
+        int deletedLikes = likeRepository.deleteAllByUserId(userId);
+        log.info("Deleted {} like entities for user {}", deletedLikes, userId);
     }
 }

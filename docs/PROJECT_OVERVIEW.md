@@ -177,8 +177,8 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 ### authentication
 - `SecurityConfig`: BCrypt encoder, `DaoAuthenticationProvider` with `CustomUserDetailsService`, CORS for one origin (`twitter.frontend-url`), CSRF disabled, session policy `IF_REQUIRED`, logout at `/auth/logout`, permits `OPTIONS /**`, `GET /misc`, `POST /auth/register`, `POST /auth/login`, `GET /user/emailAvailable`, `GET /user/usernameAvailable`; all other requests authenticated.
 - `AuthController` (`/auth`): `register`, `login`, `validate`, password policy check (`validatePassword`).
-- `UserController` (`/user`): `me`, profile lookup by `{username}`, availability checks, `getUserIdByUsername`, `updateUserProfile`, `getUserByUserId`, `updateUsername`, `changePassword`, `deleteAccount`.
-- `UserServiceImpl`: CRUD, default role `ROLE_USER`, suggestions via loading all users and shuffling, search by username/name.
+- `UserController` (`/user`): `me`, profile lookup by `{username}`, availability checks, `getUserIdByUsername`, `updateUserProfile`, `getUserByUserId`, `updateUsername`, `changePassword`, `deleteAccount`. `POST /user/deleteAccount` accepts JSON `{ "password": "..." }` (`DeleteAccountRequest`), resolves the account only from the authenticated principal (`AuthenticatedUser#getUserId()`), verifies the password before any mutation, calls `UserService#deleteUserAccount`, and invalidates the HTTP session only after success.
+- `UserServiceImpl`: CRUD, default role `ROLE_USER`, suggestions via loading all users and shuffling, search by username/name; transactional `deleteUserAccount(userId)` runs cleanup orchestration, removes `users_roles` links via `UserRepository#deleteUserRolesByUserId`, then deletes the user.
 - `CustomUserDetailsService` loads `User` by username and wraps it in `UserPrincipal` (authorities hardcoded to `ROLE_USER` in `UserPrincipal`).
 - Entities: `User` (`users` table, EAGER `@OneToOne` to `Role` via `users_roles`), `Role` (`roles`), `UserDTO`, `UpdatedUser`, `UserToDtoMapper`, `RegistrationRequest`, `LoginRequest`.
 - `MiscController` exposes `GET /misc` returning `OK`.
@@ -196,7 +196,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 
 ### posting
 - `posting.posts`:
-  - `PostController` (`/post`): `addPost` (`@Valid PostEntity`), `addMedia` (`NewPostMediaEntity` wrapper), `getUsersPosts`, `deletePost`, `getPostByPostId`, `getRepliesToPost`, `getPostIDs`, `getPostResults`, `deletePostsOfUser`.
+  - `PostController` (`/post`): `addPost` (`@Valid PostEntity`), `addMedia` (`NewPostMediaEntity` wrapper), `getUsersPosts`, `deletePost`, `getPostByPostId`, `getRepliesToPost`, `getPostIDs`, `getPostResults`. (The insecure `deletePostsOfUser` endpoint was removed; account deletion preserves posts, replies, quote posts, and media.)
   - `QuoteRetweetController` (`/quote`): `getQuotedCount`, `getQuotedPosts`.
   - `PostServiceImpl`: saves post and creates mention/quote/reply notifications; post queries; deletes Cloudinary media for URLs containing `res.cloudinary` then media rows and post; timeline page uses `PageRequest` sorted by `createdAt desc` and maps via `PostMapper`.
   - Entities: `PostEntity` (`posts`), `PostMediaEntity` (`post_media`), `NewPostMediaEntity` (used by `/post/addMedia`), enums `PostTypeEnum` (`ORIGINAL`, `REPLY`, `RETWEET`, `QUOTE`), `PostVisibilityEnum` (`PUBLIC`, `PRIVATE`, `FOLLOWERS`), `PostMediaEnum` (`IMAGE`, `VIDEO`, `GIF`).
@@ -222,7 +222,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 - `SearchResult` record/class under `timeline.internal.entity`.
 
 ### orchestration
-- `OrchestrationService#deleteUserAccountAndLikesAndConnections(userId)` calls `LikeService#deleteAllLikesByUserId`, `BookmarkService#deleteAllBookmarksByUserId`, `ConnectionService#deleteAllConnectionsByUserId` (UserController then calls `UserService#deleteUser`). Connection cleanup is transactional; the orchestration method itself has no `@Transactional`.
+- `OrchestrationService#deleteUserAccountAndLikesAndConnections(userId)` is `@Transactional` and calls `LikeService#deleteAllLikesByUserId`, `BookmarkService#deleteAllBookmarksByUserId`, and `ConnectionService#deleteAllConnectionsByUserId`. It is invoked by `UserServiceImpl#deleteUserAccount` inside the same transaction as role-link removal and user deletion. Like and bookmark cleanup use bulk `@Modifying` JPQL deletes and propagate failures so the transaction rolls back.
 
 ## 8. External services and integrations
 
@@ -299,8 +299,9 @@ No message broker (Kafka/RabbitMQ), Redis, email, or Feign clients are present. 
 ## 12. Important implementation details developers should know
 
 - **Database schema is external**: entities have no DDL generation; changing an entity requires updating `sql-scripts/` (or another migration mechanism) manually.
-- **No `@Transactional` on multi-step write flows**: post deletion, account deletion orchestration, like/bookmark/follow operations and notification writes are not wrapped in transactions (only `UserServiceImpl#deleteUser` and `NotificationController#getUnreadNotificationsCount` carry `@Transactional`). Failures can leave partial data.
-- **Ownership/authorization is largely absent server-side**: endpoints accept client-supplied user IDs and post IDs and do not compare them with the authenticated principal (e.g., `deletePost`, `updateUserProfile`, `changePassword`, `deleteAccount`, `markNotificationAsRead`, `deleteNotification`, like/bookmark creation). The frontend hides some actions, but the API trusts the request.
+- **No `@Transactional` on most multi-step write flows**: post deletion, like/bookmark/follow operations and notification writes are not wrapped in transactions. Account deletion is now transactional end-to-end (`UserServiceImpl#deleteUserAccount` plus `OrchestrationServiceImpl#deleteUserAccountAndLikesAndConnections`, with bulk like/bookmark/connection cleanup); `NotificationController#getUnreadNotificationsCount` also carries `@Transactional`.
+- **Ownership/authorization is largely absent server-side**: endpoints accept client-supplied user IDs and post IDs and do not compare them with the authenticated principal (e.g., `deletePost`, `updateUserProfile`, `changePassword`, `markNotificationAsRead`, `deleteNotification`, like/bookmark creation). Account deletion now resolves the actor only from the security principal. The frontend hides some actions, but most other APIs still trust the request.
+- **Account-deletion notification limitation**: notifications are left unchanged when an account is deleted (`notified_user_id` and `triggered_by_user_id` have no foreign keys). Notifications addressed to or triggered by a deleted user may remain and reference a missing user ID; frontend `NotificationItem` may fail to resolve the deleted actor. No notification cleanup/migration is performed.
 - **Client-controlled entities**: `/post/addPost` accepts a `PostEntity` body (only bean-validation annotations on `User` fields; `PostEntity` has no validation annotations except text length column), likes/bookmarks accept raw entities. Client-supplied `userId` and nested `likedPost` are trusted.
 - **`PostController#addPost` assumes `mediaList` is non-null** and iterates it; a JSON post without `mediaList` causes a `NullPointerException` (500) unless Jackson default keeps `new ArrayList<>()` (field default is initialized; verify unverified behavior with missing property).
 - **Modulith verification**: `ModularityTest` is present, but cross-module internal imports and the `authentication` ↔ `orchestration` dependency cycle are statically visible and likely make `verify()` fail. Confirm with `mvnw test` against the current build (this task did not execute tests).

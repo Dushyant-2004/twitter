@@ -136,13 +136,12 @@ export async function changePassword(username: string, oldPassword: string, newP
   );
 }
 
-export async function deleteUserAccount(username: string, password: string) {
+export async function deleteUserAccount(password: string) {
   return await axios.post(
     `${SPRING_BOOT_LOCALHOST}/user/deleteAccount`,
-    null, 
+    { password },
     {
-      params: { username, password },
-        withCredentials: true
+      withCredentials: true
     }
   );
 }
