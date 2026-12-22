@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getUnreadNotificationsCount, getUsersNotifications } from "@/api/service/NotificationService";
 
-
-
 export const useGetUserNotifications = (userId : number ) => {
     return useQuery({
         queryKey: ["user-notifications", userId],
@@ -23,7 +21,7 @@ export const useGetUnreadNotificationsCount = (userId: number) => {
         queryKey: ["user-unread-notifications-count", userId],
         queryFn: async () => {
             const result = await getUnreadNotificationsCount(userId);
-            if (!result?.data){
+            if (result?.data == null){
                 throw new Error("COULD NOT GET NOTIFICATIONS COUNT");
             }
             return result.data;

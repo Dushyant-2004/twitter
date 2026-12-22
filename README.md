@@ -35,6 +35,7 @@ For detailed documentation see:
   - **Fix:** `SocketClient.tsx` now closes connecting raw sockets safely without sending a frame, ignores callbacks from stale clients, and subscribes only when the client is connected and the WebSocket is `OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`.
 - User endpoints (`/user/getUserByUserId`, `/user/updateUserProfile`) now return `UserDTO` instead of the raw `User` entity; `User.password` is `@JsonIgnore`; removed `password` and `role` from frontend `User` type.
 - Account deletion now removes follow relationships in both directions with one transactional bulk delete; `connections` has cascade foreign keys to `users` and a `followee_id` index in the MySQL and Neon scripts. Posts and media from deleted accounts remain, as intended.
+- Fixed real-time notification delivery (C-11): the WebSocket handshake principal now uses the user's immutable numeric `userId` instead of the username, and the frontend subscribes to canonical `/user/notification`. Server sends to `String.valueOf(notifiedUserId)` now match the connected principal.
 - Fixed follow suggestions: `getUserFollowees` now reads users the given user follows (`findAllByFollowerId`, mapping `followeeId`) instead of followers; `TimelineService#getFollowees` uses it, so `generateFollowSuggestions` excludes users already followed rather than followers.
 
 ## Demo Video
@@ -316,7 +317,7 @@ Create an account and start using the application.
 1. User authentication, logout, account deletion, and password validation
 2. Create, reply to, delete, like, bookmark, and quote-retweet posts
 3. Paginated timeline, profile posts, bookmarks, and likes views
-4. Follow / unfollow system (see known unfollow URL mismatch in `docs/AUDIT_REPORT.md`)
+4. Follow / unfollow system
 5. Notification system for likes, follows, replies, quote retweets, and mentions
 6. User profile management with profile editing, photo cropping, profile/background photo removal, joined date display, and username validation
 7. Advanced post viewing with parent post navigation, post modal, clickable posts, quote-retweet viewer, and custom photo viewer

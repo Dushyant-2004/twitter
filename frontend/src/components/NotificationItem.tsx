@@ -12,6 +12,7 @@ import { Trash2 } from "lucide-react";
 import { deleteNotification } from "@/api/service/NotificationService";
 import { queryClient } from "@/main";
 import { profilePhotoUrlConstant } from "@/constants/PhotoUrls";
+import { markNotificationReadAndUpdateCaches } from "@/methods/NotificationMethods";
 
 type NotificationProp = {
     notification: NotificationEntity;
@@ -28,6 +29,7 @@ const NotificationItem = forwardRef<HTMLDivElement, NotificationProp>(
                 ref={ref}
                 className={`notificationItemContainer${notification.notificationStatus == "UNREAD" ? "Unread" : "Read"}`}
                 onClick={() => {
+                    void markNotificationReadAndUpdateCaches(notification, userId);
                     if (notification.notificationType != "FOLLOW") {
                         navigate(`/post/${notification.postId}`);
                     }

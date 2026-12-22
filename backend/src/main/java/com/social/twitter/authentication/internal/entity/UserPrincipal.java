@@ -1,5 +1,6 @@
 package com.social.twitter.authentication.internal.entity;
 
+import com.social.twitter.authentication.AuthenticatedUser;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.GrantedAuthority;
@@ -10,9 +11,14 @@ import java.util.Collection;
 import java.util.Collections;
 
 @RequiredArgsConstructor
-public class UserPrincipal implements UserDetails {
+public class UserPrincipal implements UserDetails, AuthenticatedUser {
 
     private final User user;
+
+    @Override
+    public Long getUserId() {
+        return user.getUserId();
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

@@ -85,7 +85,7 @@ export function subscribeToNotifications(userId: number, client: Client | null =
     notificationSubscription = null;
   }
 
-  notificationSubscription = client.subscribe(`/user/${userId}/notification`, async (message: Message) => {
+  notificationSubscription = client.subscribe(`/user/notification`, async (message: Message) => {
     try {
       const parsedBody: NotificationEntity = JSON.parse(message.body);
       const triggeredByUser = await getUserByUserId(parsedBody.triggeredByUserId);
@@ -108,6 +108,9 @@ export function subscribeToNotifications(userId: number, client: Client | null =
       
       queryClient.invalidateQueries({
         queryKey: ["user-notifications", userId]
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["user-unread-notifications-count", userId]
       });
     } catch (e) {
       console.error("Error parsing message body:", e);

@@ -7,53 +7,51 @@ Severity scale: **Critical**, **High**, **Medium**, **Low**.
 ## Jump to findings
 
 **Confirmed problems**
-- [C-01 — Missing authorization and ownership checks on most write endpoints](#c-01)
-- [C-03 — Spring Modulith boundary violations and dependency cycle](#c-03)
-- [C-04 — Unfollow is broken end-to-end (frontend URL vs backend mapping)](#c-04)
-- [C-05 — Timeline is global, not personalized; visibility/follow graph ignored](#c-05)
-- [C-09 — Media deletion contract mismatch between frontend and backend](#c-09)
-- [C-10 — Multi-step write flows are not transactional](#c-10)
-- [C-11 — WebSocket notification delivery likely targets wrong user key](#c-11)
-- [C-12 — N+1 query patterns and eager loading across backend](#c-12)
-- [C-13 — Missing indexes and foreign keys in SQL schema](#c-13)
-- [C-14 — CSRF disabled while using cookie-based sessions with credentialed CORS](#c-14)
-- [C-15 — Manual login does not rotate session ID (session fixation risk)](#c-15)
-- [C-16 — Session cookie settings may break local HTTP development](#c-16)
-- [C-17 — Weak/absent server-side input validation and entity over-posting](#c-17)
-- [C-18 — File upload validation and deletion authorization insufficient](#c-18)
-- [C-19 — Credentials and sensitive parameters sent in query strings; DEBUG logging enabled](#c-19)
-- [C-20 — Schema/entity mismatch for `RETWEET` enum and schema portability issues (partially resolved)](#c-20)
-- [C-21 — Registration race / duplicate email possible; save conflicts surface as 500](#c-21)
-- [C-22 — Inconsistent error handling and HTTP status usage](#c-22)
-- [C-23 — Count endpoints load full rows instead of using count queries](#c-23)
-- [C-26 — Frontend request fan-out and stale-time configuration](#c-26)
-- [C-27 — Test coverage is effectively absent](#c-27)
-- [C-28 — Deployment, configuration, and environment handling gaps (partially resolved)](#c-28)
-- [C-29 — `UserPrincipal` hardcodes `ROLE_USER` authority regardless of assigned role](#c-29)
-- [C-30 — Unbounded in-memory operations and entity serialization risks](#c-30)
+1. [C-01 — Missing authorization and ownership checks on most write endpoints](#c-01)
+2. [C-03 — Spring Modulith boundary violations and dependency cycle](#c-03)
+3. [C-05 — Timeline is global, not personalized; visibility/follow graph ignored](#c-05)
+4. [C-09 — Media deletion contract mismatch between frontend and backend](#c-09)
+5. [C-10 — Multi-step write flows are not transactional](#c-10)
+6. [C-12 — N+1 query patterns and eager loading across backend](#c-12)
+7. [C-13 — Missing indexes and foreign keys in SQL schema](#c-13)
+8. [C-14 — CSRF disabled while using cookie-based sessions with credentialed CORS](#c-14)
+9. [C-15 — Manual login does not rotate session ID (session fixation risk)](#c-15)
+10. [C-16 — Session cookie settings may break local HTTP development](#c-16)
+11. [C-17 — Weak/absent server-side input validation and entity over-posting](#c-17)
+12. [C-18 — File upload validation and deletion authorization insufficient](#c-18)
+13. [C-19 — Credentials and sensitive parameters sent in query strings; DEBUG logging enabled](#c-19)
+14. [C-20 — Schema/entity mismatch for `RETWEET` enum and schema portability issues (partially resolved)](#c-20)
+15. [C-21 — Registration race / duplicate email possible; save conflicts surface as 500](#c-21)
+16. [C-22 — Inconsistent error handling and HTTP status usage](#c-22)
+17. [C-23 — Count endpoints load full rows instead of using count queries](#c-23)
+18. [C-26 — Frontend request fan-out and stale-time configuration](#c-26)
+19. [C-27 — Test coverage is effectively absent](#c-27)
+20. [C-28 — Deployment, configuration, and environment handling gaps (partially resolved)](#c-28)
+21. [C-29 — `UserPrincipal` hardcodes `ROLE_USER` authority regardless of assigned role](#c-29)
+22. [C-30 — Unbounded in-memory operations and entity serialization risks](#c-30)
 
 **Potential risks**
-- [P-01 — Modularity test failure is inferred, not executed](#p-01)
-- [P-02 — WebSocket handshake authentication and delivery unverified](#p-02)
-- [P-03 — `joined_date` mapping behavior](#p-03)
-- [P-04 — Open Session in View masks lazy-loading bugs](#p-04)
-- [P-05 — Frontend optimistic/error state and 401 handling](#p-05)
-- [P-06 — Test/build environment requirements](#p-06)
-- [P-07 — Generic type/JSON serialization cycles when entities change](#p-07)
+23. [P-01 — Modularity test failure is inferred, not executed](#p-01)
+24. [P-02 — WebSocket handshake authentication and delivery unverified](#p-02)
+25. [P-03 — `joined_date` mapping behavior](#p-03)
+26. [P-04 — Open Session in View masks lazy-loading bugs](#p-04)
+27. [P-05 — Frontend optimistic/error state and 401 handling](#p-05)
+28. [P-06 — Test/build environment requirements](#p-06)
+29. [P-07 — Generic type/JSON serialization cycles when entities change](#p-07)
 
 **Optional improvements**
-- [O-01 — Replace entity-accepting/returning endpoints with request/response DTOs and Bean Validation](#o-01)
-- [O-02 — Adopt Spring Modulith events for decoupling notifications](#o-02)
-- [O-03 — Introduce database migrations (Flyway/Liquibase)](#o-03)
-- [O-04 — CI/CD and quality gates](#o-04)
-- [O-05 — Frontend performance cleanup](#o-05)
-- [O-06 — Observability and operations](#o-06)
+30. [O-01 — Replace entity-accepting/returning endpoints with request/response DTOs and Bean Validation](#o-01)
+31. [O-02 — Adopt Spring Modulith events for decoupling notifications](#o-02)
+32. [O-03 — Introduce database migrations (Flyway/Liquibase)](#o-03)
+33. [O-04 — CI/CD and quality gates](#o-04)
+34. [O-05 — Frontend performance cleanup](#o-05)
+35. [O-06 — Observability and operations](#o-06)
 
 ---
 
 ## 0. Changes applied after the initial audit
 
-Fully resolved findings (C-02, C-06, C-07, C-08, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
+Fully resolved findings (C-02, C-04, C-06, C-07, C-08, C-11, C-24, C-25, C-31) were removed from the findings list below so the report shows only open work. Partially resolved findings remain with notes on what was done and what is left.
 
 - **OpenFeign removal (documentation):** The unused OpenFeign mention was removed from `README.md`. No Feign dependency or client exists in the backend.
 - **MySQL notification pruning fixed:** MySQL cannot modify the table that invoked a trigger (ERROR 1442), so the old trigger was fundamentally invalid. Replaced `sql-scripts/make-notification-deleting-trigger.sql` with `sql-scripts/mysql/create-notification-pruning.sql`: a `prune_notifications` stored procedure plus hourly `prune_notifications_event` using `notification_time` (the old SQL referenced non-existent `created_at`). Requires MySQL Event Scheduler enabled (`SET GLOBAL event_scheduler = ON;`).
@@ -64,8 +62,11 @@ Fully resolved findings (C-02, C-06, C-07, C-08, C-24, C-25, C-31) were removed 
 - **Structured logging:** Replaced all Java `System.out.println` diagnostics with SLF4J (`@Slf4j`) logging at appropriate levels and removed entity/payload debug printing. Removed unused imports earlier; backend compiles successfully (`BUILD SUCCESS`) and frontend typecheck passes.
 - **User DTO responses and password exposure fixed:** `GET /user/getUserByUserId` and `POST /user/updateUserProfile` now return `UserDTO` via `UserToDtoMapper` instead of the raw `User` entity. Added `@JsonIgnore` on `User.password` as defense in depth. Removed `password` and `role` from the frontend `User` response type.
 - **Account deletion connection cleanup fixed (C-06):** `ConnectionServiceImpl#deleteAllConnectionsByUserId` now performs one transactional bulk delete (`ConnectionRepository#deleteAllByUserId`: `followerId = :userId OR followeeId = :userId`) so both follower and followee rows are removed. Added `connections` foreign keys to `users(user_id)` with `ON DELETE CASCADE ON UPDATE CASCADE` plus a `followee_id` index in the MySQL and Neon scripts, and regenerated both `combined.sql` files. Posts and media remain untouched by account deletion, as intended.
+- **Unfollow fixed end-to-end (C-04):** `frontend/src/api/service/ConnectionService.ts#deleteConnectionByBothIds` now posts to `/connection/deleteConnectionByFollowerAndFolloweeId`, matching `ConnectionController`. The unfollow button in `frontend/src/components/connections/ConnectionItem.tsx` now calls `UnfollowUser`, stops click propagation so it does not navigate to the profile page, surfaces success/failure with a toast, and invalidates `["connections"]` queries after success. Errors from the request are also handled. Frontend typecheck and backend compile passed.
+- **Unread notification badge refreshed after read:** `NotificationPage.tsx` had a timer-registry bug: its effect cleanup cleared pending read timers but left their IDs in the `timeouts` ref, so after any list refetch (for example a WebSocket update or window refocus) unread notifications were never marked read again until a full page reload. Cleanup now resets the registry. `useGetUnreadNotificationsCount` now treats `0` as a valid response instead of throwing. A shared helper (`frontend/src/methods/NotificationMethods.ts`) marks a notification read and optimistically updates both the notification list cache and `["user-unread-notifications-count", userId]`, then invalidates both keys to resync. The observer marks visible unread items after 3 seconds, and clicking an item marks it read immediately. `SocketClient.tsx` now also invalidates the unread-count query when a WebSocket notification arrives, so the sidebar badge updates live.
 - **Followees and follow suggestions fixed (C-07):** `ConnectionServiceImpl#getUserFollowees` now reads the users the given user follows (`findAllByFollowerId`, mapping `followeeId`) instead of followers. `TimelineService#getFollowees` delegates to `getUserFollowees`, so `generateFollowSuggestions` passes actual followees to `getSuggestionsForFollowers` and excludes users the current user already follows (plus the user themself).
-- **Frontend WebSocket reload race fixed (no separate finding ID):** On reload, React StrictMode double-invoked the `App.tsx` effect. Cleanup called STOMP `disconnect()` while the old socket was still `CONNECTING`, causing `InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`; a stale connect callback could also subscribe on the newer socket before it opened. `SocketClient.tsx` now tracks the active STOMP client/subscription, closes connecting raw sockets safely without sending a frame, ignores stale callbacks, and subscribes only when `client.connected` is true and `ws.readyState === WebSocket.OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`. Frontend typecheck passed. [C-11](#c-11) (destination key mismatch) is separate and remains open.
+- **Frontend WebSocket reload race fixed (no separate finding ID):** On reload, React StrictMode double-invoked the `App.tsx` effect. Cleanup called STOMP `disconnect()` while the old socket was still `CONNECTING`, causing `InvalidStateError: Failed to execute 'send' on 'WebSocket': Still in CONNECTING state`; a stale connect callback could also subscribe on the newer socket before it opened. `SocketClient.tsx` now tracks the active STOMP client/subscription, closes connecting raw sockets safely without sending a frame, ignores stale callbacks, and subscribes only when `client.connected` is true and `ws.readyState === WebSocket.OPEN`. `App.tsx` passes the connected client to `subscribeToNotifications`. Frontend typecheck passed.
+- **WebSocket notification delivery fixed (C-11):** The STOMP handshake principal used the username as its `getName()`, while `NotificationServiceImpl#sendNotification` sends with `convertAndSendToUser(String.valueOf(notifiedUserId), "/notification", ...)`; the frontend also subscribed to `/user/${userId}/notification`. Spring's user destination resolver matches on principal name and expects client subscriptions under `/user/<destination>` without a username segment, so numeric sends did not target the username-keyed subscription. Added public `AuthenticatedUser` interface implemented by `UserPrincipal` exposing the immutable `userId`; `WebSocketConfig` now installs a custom `DefaultHandshakeHandler` on `/ws` whose principal name is `String.valueOf(userId)` (derived only from the authenticated session principal). `SocketClient.tsx` now subscribes to canonical `/user/notification`, which the resolver maps to the current session while server sends target that numeric principal. Backend compile and frontend typecheck passed; live browser delivery still requires local verification.
 
 Findings below are marked **[Partially resolved]** where some work was done; unmarked findings remain open as originally reported.
 
@@ -110,18 +111,6 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Expected benefits:** Verifiable module boundaries, cycle-free dependency graph, easier extraction/refactoring.
 - **Potential regression risks:** JPA entity relationships across modules need careful migration (e.g., fetching post details for likes/bookmarks); changes touch serialized response shapes and queries.
 
-<a id="c-04"></a>
-
-### C-04 — Unfollow is broken end-to-end (frontend URL vs backend mapping)
-- **Severity:** High
-- **Category:** Code quality / Potential bug (confirmed contract mismatch)
-- **Relevant files/classes:** `frontend/src/api/service/ConnectionService.ts` (`deleteConnectionByBothIds`), `frontend/src/methods/FollowingMethods.ts` (`UnfollowUser`), `backend/src/main/java/com/social/twitter/connections/internal/controller/ConnectionController.java` (`@PostMapping("/deleteConnectionByFollowerAndFolloweeId")`)
-- **Actual problem:** Frontend posts to `/connection/deleteConnectionEntityByFollowerAndFolloweeId`; backend exposes `/connection/deleteConnectionByFollowerAndFolloweeId`. The request returns 404.
-- **Why it matters:** Users cannot unfollow any account; the core follow/unfollow feature is broken.
-- **Recommended solution:** Update frontend URL to `/connection/deleteConnectionByFollowerAndFolloweeId`. Optionally add a backend alias or align naming. Also ensure errors are surfaced to the user.
-- **Expected benefits:** Unfollow works; follow counts and follower lists become correct again.
-- **Potential regression risks:** Low; verify query parameter order (`followerId`, `followeeId`) matches `UnfollowUser(followeeId, followerId)` call sites (`ProfilePage` passes IDs).
-
 <a id="c-05"></a>
 
 ### C-05 — Timeline is global, not personalized; visibility/follow graph ignored
@@ -157,18 +146,6 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Recommended solution:** Annotate service-level use cases with `@Transactional` (account deletion orchestration, post create/delete, like/bookmark/follow mutations, bulk deletes). Keep external HTTP calls (Cloudinary) outside DB transactions or handle compensation; use `@TransactionalEventListener`/events for notifications if moving to Modulith events. Batch deletes with `deleteAll`/derived delete queries.
 - **Expected benefits:** Atomicity and consistency; fewer connection round trips.
 - **Potential regression risks:** Lazy-loaded entity access outside transaction (especially JSON serialization after controller returns); external calls inside transactions can hold locks — restructure carefully and add tests.
-
-<a id="c-11"></a>
-
-### C-11 — WebSocket notification delivery likely targets wrong user key
-- **Severity:** High (runtime severity; delivery failure **Unverified**)
-- **Category:** WebSocket / Notification delivery
-- **Relevant files/classes:** `notification/internal/websocket/WebSocketConfig.java`, `notification/internal/service/NotificationServiceImpl.java#sendNotification`, `authentication/internal/entity/UserPrincipal.java`, `frontend/src/socket/SocketClient.tsx`
-- **Actual problem:** `NotificationServiceImpl` sends via `convertAndSendToUser(String.valueOf(notifiedUserId), "/notification", ...)`, while the STOMP handshake principal is `UserPrincipal` whose `getName()` returns the username. Spring's default user destination resolver keys subscriptions by principal name, not numeric user ID. Frontend subscribes to `/user/${userId}/notification` without sending a principal header; browser WebSocket handshake relies on session cookie (authentication origin allowed). The numeric key will not match username, so messages are likely dropped for delivery (persisted DB rows still load over REST).
-- **Why it matters:** Real-time notifications and toasts do not work; unread count/sidebar updates lag until refresh.
-- **Recommended solution:** Use a consistent user key: either send to `username` and subscribe `/user/{username}/notification`, or configure a custom `UserDestinationResolver`/principal that exposes userId consistently. Ensure STOMP handshake authenticates via HTTP session and add WebSocket message security/authorization. Add end-to-end WebSocket test.
-- **Expected benefits:** Working real-time notifications and immediate unread-count updates.
-- **Potential regression risks:** Changes to principal/destination naming require coordinated frontend update; older clients may break. Verify cross-origin cookie-based handshake works in browsers.
 
 <a id="c-12"></a>
 
@@ -353,7 +330,7 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 - **Category:** Testing
 - **Relevant files:** `backend/src/test/java/com/social/twitter/ModularityTest.java`, `backend/src/test/java/com/social/twitter/TwitterApplicationTests.java`; no frontend tests (`frontend/package.json` has no test script/dependency)
 - **Actual problem:** Only two tests exist: a modularity verification test (likely failing per [C-03](#c-03); **Unverified** execution) and a `@SpringBootTest` context load that requires a live MySQL datasource and environment placeholders. No unit, integration, controller, security, repository, WebSocket, or frontend tests cover authentication, ownership authorization, post/like/bookmark/follow/notification/timeline behavior.
-- **Why it matters:** Regressions go undetected; the known contract/logic bugs ([C-04](#c-04), [C-09](#c-09), [C-11](#c-11)) could have been caught by basic tests; refactoring is unsafe.
+- **Why it matters:** Regressions go undetected; the known contract/logic bugs (such as [C-09](#c-09), and previously the fixed C-04 unfollow mismatch) could have been caught by basic tests; refactoring is unsafe.
 - **Recommended solution:** Add unit tests for services (Mockito) and integration tests (Testcontainers MySQL or H2 compatibility if schema adjusted; MockMvc with security context), contract tests for frontend axios calls, and WebSocket/STOMP integration test. Add frontend tests (Vitest + React Testing Library) for critical components. Make tests run in CI with required env stubs.
 - **Expected benefits:** Confidence in fixes and refactors, catches boundary violations early.
 - **Potential regression risks:** Tests requiring DB/Cloudinary env need Testcontainers/mocks; avoid brittle tests against exact response entities.
@@ -418,9 +395,9 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 <a id="p-02"></a>
 
 ### P-02 — WebSocket handshake authentication and delivery unverified
-- **Severity:** High if confirmed (see [C-11](#c-11))
+- **Severity:** High if confirmed
 - **Category:** WebSocket / Security
-- **Risk:** Even if principal key matched, browser WebSocket handshake needs the authenticated `HttpSession`/`JSESSIONID` cookie; cookie `Secure`+`SameSite=None` and cross-origin WebSocket behavior need runtime check. `AuthenticationPrincipalArgumentResolver` is registered but no `@MessageMapping` handlers exist. Confirm no inbound STOMP authorization and whether unauthenticated clients can connect to `/ws`.
+- **Risk:** Browser WebSocket handshake needs the authenticated `HttpSession`/`JSESSIONID` cookie; cookie `Secure`+`SameSite=None` and cross-origin WebSocket behavior need runtime check. `AuthenticationPrincipalArgumentResolver` is registered but no `@MessageMapping` handlers exist. Confirm no inbound STOMP authorization and whether unauthenticated clients can connect to `/ws`. The C-11 principal/destination key mismatch was fixed; actual browser delivery and handshake behavior remain **Unverified** until tested locally.
 - **Recommended action:** Add STOMP integration tests with Spring's `WebSocketStompClient`, verify handshake with session, add channel security interceptors if inbound messages/subscriptions are allowed.
 
 <a id="p-03"></a>
@@ -506,16 +483,16 @@ Findings below are marked **[Partially resolved]** where some work was done; unm
 1. **[C-01](#c-01) — Missing authorization/ownership checks** across write endpoints (Critical). Direct horizontal privilege escalation; blocks safe production use.
 2. **[C-03](#c-03) — Modulith boundary violations and authentication ↔ orchestration cycle** (High). Violates the architecture premise and likely fails the existing `ModularityTests`; blocks safe evolution.
 3. **[C-05](#c-05) — Timeline is global and ignores follow graph/visibility** (High). Core product feature ("personalized timeline") does not exist as advertised; privacy flags are ignored.
-4. **[C-10](#c-10) — Non-transactional multi-step writes** (High), together with concrete data-corruption bugs **[C-04](#c-04)/[C-09](#c-09)** (broken unfollow/media delete contracts). These cause lost/inconsistent data and visibly broken features.
+4. **[C-10](#c-10) — Non-transactional multi-step writes** (High), together with the concrete data-corruption bug **[C-09](#c-09)** (broken media delete contract; the C-04 unfollow contract was fixed in this revision). These cause lost/inconsistent data and visibly broken features.
 5. **[C-17](#c-17) — Weak/absent server-side input validation and entity over-posting** (High). Client-supplied entities and unvalidated fields reach persistence, enabling tampering and inconsistent data.
 
 ## 5. Recommended remediation order
 
 1. **Stop active exposure and privilege escalation first:** [C-01](#c-01) (server-derived actor identity + ownership checks on all mutations). C-02 (DTO responses and `@JsonIgnore` password) was resolved in this revision. Add regression tests for cross-user write attempts.
-2. **Fix broken user-facing contracts quickly:** [C-04](#c-04) (unfollow URL), [C-09](#c-09) (media delete param) — small, low-risk changes with clear expected behavior. (C-06 connection cleanup on account deletion and C-07 followee/suggestion logic were fixed in earlier revisions; remaining items in this group are open.)
+2. **Fix broken user-facing contracts quickly:** [C-09](#c-09) (media delete param) — small, low-risk change with clear expected behavior. (C-04 unfollow URL, C-06 connection cleanup on account deletion, and C-07 followee/suggestion logic were fixed in earlier revisions; remaining items in this group are open.)
 3. **Establish data integrity:** [C-10](#c-10) transactions, [C-21](#c-21) race/duplicate handling, [C-13](#c-13) indexes/FKs, [C-20](#c-20) schema/entity alignment, and [C-12](#c-12) N+1 fixes. Introduce Flyway/Liquibase migrations ([O-03](#o-03)/[C-28](#c-28) part) alongside schema changes.
 4. **Rework module boundaries:** [C-03](#c-03) (move cross-internal references behind public APIs/DTOs, remove orchestration↔authentication cycle), then make `ModularityTests` pass and add it to CI ([C-27](#c-27)/[O-04](#o-04)).
-5. **Fix security hardening and real-time behavior:** [C-11](#c-11) WebSocket principal/destination alignment + message security (verify with STOMP test), [C-14](#c-14) CSRF, [C-15](#c-15) session rotation, [C-16](#c-16) profile-specific cookie settings, [C-17](#c-17) validation/DTOs, [C-18](#c-18) upload validation, [C-19](#c-19) credential transport/logging.
+5. **Fix security hardening and remaining real-time behavior:** WebSocket handshake/delivery verification and message security ([P-02](#p-02); C-11 principal/destination key mismatch was fixed in this revision), [C-14](#c-14) CSRF, [C-15](#c-15) session rotation, [C-16](#c-16) profile-specific cookie settings, [C-17](#c-17) validation/DTOs, [C-18](#c-18) upload validation, [C-19](#c-19) credential transport/logging.
 6. **Implement missing product behavior:** [C-05](#c-05) personalized/visibility-aware timeline, then frontend/backend performance work [C-26](#c-26)/[O-05](#o-05), consistent errors [C-22](#c-22), and broad test coverage [C-27](#c-27).
 
 Suggested order rationale: items 1–2 remove active security exposure and restore visibly broken features with small diffs; 3–4 stabilize persistence and the architectural foundation before larger refactors; 5 hardens attack surface; 6 adds missing behavior and operational maturity once the foundation is safe. Each step should include tests ([C-27](#c-27)) before proceeding.

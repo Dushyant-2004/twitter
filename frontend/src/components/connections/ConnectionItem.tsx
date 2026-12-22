@@ -4,6 +4,9 @@ import '@/styles/components-styles/connections/ConnectionItem.css';
 import { useAuth } from "@context/AuthContext";
 import { useState } from "react";
 import { profilePhotoUrlConstant } from "@/constants/PhotoUrls";
+import { toast } from "react-toastify";
+import { useQueryClient } from "@tanstack/react-query";
+import { UnfollowUser } from "@methods/FollowingMethods";
 
 type ConnectionItemProp = { 
     id: number; 
@@ -18,6 +21,21 @@ export default function ConnectionItem({id, index, isFollowing}: ConnectionItemP
     const {data: user} = useGetUserInfoFromId(id);
     const navigate = useNavigate();
     const [isHovered, setIsHovered] = useState(false);
+    const queryClient = useQueryClient();
+
+    const handleUnfollow = async (event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        if (!authUser || !user?.data) return;
+
+        try {
+            await UnfollowUser(user.data.userId, authUser.userId);
+            toast(`Unfollowed ${user.data.username}`);
+            await queryClient.invalidateQueries({ queryKey: ["connections"] });
+        } catch (error) {
+            console.error("Failed to unfollow user:", error);
+            toast.error("Could not unfollow user.");
+        }
+    };
     
     return (
         <div key={index} className="connectionEntityItem" onClick={()=> {
@@ -40,7 +58,7 @@ export default function ConnectionItem({id, index, isFollowing}: ConnectionItemP
                     authUser?.userId !== user?.data.userId && (
                         isFollowing ? (
                             isHovered ? (
-                                <button className="unfollowButton">Unfollow</button>
+                                <button className="unfollowButton" onClick={handleUnfollow}>Unfollow</button>
                             ) : (
                                 <button className="followButton">Following</button>
                             )

@@ -20,11 +20,14 @@ export default function ConnectionPage() {
     const userId = userInfo?.data?.userId ?? -1;
     
     const {data: userConnectionQueryData}= useGetUserConnections(userId);
+    const {data: authUserConnectionQueryData} = useGetUserConnections(authUser?.userId ?? 0);
     const followers = userConnectionQueryData?.data.followerList;
     const followees = userConnectionQueryData?.data.followeeList;
 
-    const dto = userConnectionQueryData?.data;
-    const idNumbers: FollowerFolloweeNumbers | null = dto ? extractIdsFromDTO(dto) : null;
+    const authUserDto = authUserConnectionQueryData?.data;
+    const authUserConnectionIds: FollowerFolloweeNumbers | null = authUserDto ? extractIdsFromDTO(authUserDto) : null;
+
+    const isAuthUserFollowing = (id: number) => authUserConnectionIds?.followee.includes(id) ?? false;
     //const isFollowing = idNumbers?.follower.includes(authUser?.id ?? -1);
         
     if (connectionType === "followers"){
@@ -47,13 +50,12 @@ export default function ConnectionPage() {
                     />
                     {
                         followers?.map((follower, index: number) => {
-                            const isUserFollowingThisPerson = idNumbers?.followee.includes(follower.followerId);
                             return (
                                 <ConnectionItem
                                     id={follower.followerId}
                                     key={index}
                                     index={index}
-                                    isFollowing={isUserFollowingThisPerson!}
+                                    isFollowing={isAuthUserFollowing(follower.followerId)}
                                 />
                             );
                         })
@@ -83,7 +85,7 @@ export default function ConnectionPage() {
                     {
                         followees?.map((followee, index: number) => (
                             <ConnectionItem id={followee.followeeId} 
-                            index={index} key={index} isFollowing={true} />
+                            index={index} key={index} isFollowing={isAuthUserFollowing(followee.followeeId)} />
                         ))
                     }
                 </div>

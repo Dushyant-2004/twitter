@@ -14,7 +14,7 @@ export async function addConnection(newConnectionEntity: NewConnectionEntity){
 }
 
 export async function deleteConnectionByBothIds(followeeId: number , followerId: number){
-    return await axios.post(`${SPRING_BOOT_LOCALHOST}/connection/deleteConnectionEntityByFollowerAndFolloweeId`, 
+    return await axios.post(`${SPRING_BOOT_LOCALHOST}/connection/deleteConnectionByFollowerAndFolloweeId`,
         null,
         {
         withCredentials: true,

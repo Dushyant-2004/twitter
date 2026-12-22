@@ -31,7 +31,7 @@ flowchart LR
     GIPHY[("Giphy API\nfrontend only")]
 
     AX -- "HTTP JSON, JSESSIONID cookie" --> SEC
-    WS -- "WebSocket /ws, STOMP subscribe\n/user/{userId}/notification" --> STOMP
+    WS -- "WebSocket /ws, STOMP subscribe\n/user/notification" --> STOMP
     MOD --> DB
     MOD --> CLOUD
     UI --> GIPHY
@@ -130,7 +130,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | `authentication.internal.service.UserServiceImpl` | User CRUD, BCrypt encoding on registration, defaults (role `ROLE_USER`, enabled, joined date), suggestions (all users minus supplied list, shuffled, limit 4), search |
 | `authentication.internal.service.RoleServiceImpl` | Lookup `Role` by name |
 | `authentication.internal.entity.User` | JPA entity for `users`, eager `@OneToOne` `Role` via `users_roles`, field constraints; password stored hashed; `joinedDate` DB-managed (`insertable=false, updatable=false`) |
-| `UserPrincipal` | `UserDetails` adapter; username = user.username, password = stored hash, authorities = `ROLE_USER` always |
+| `UserPrincipal` | Implements `UserDetails` and public `AuthenticatedUser`; HTTP username = user.username, password = stored hash, authorities = `ROLE_USER` always; `getUserId()` exposes immutable numeric ID for WebSocket principal naming |
 | `UserDTO`, `UserToDtoMapper` | Public user projection returned by all `/user/*` endpoints that expose user data |
 | `UpdatedUser`, `RegistrationRequest`, `LoginRequest` | Request payloads (no Bean Validation annotations on DTOs; `RegistrationRequest` used with `@Valid` but has no annotations — validation is `AuthController.validateAccount`) |
 
@@ -159,7 +159,7 @@ Legend: all arrows are compile-time/runtime dependencies (">" means "depends on"
 | `NotificationServiceImpl` | Constructs `NotificationEntity` with status `UNREAD`, current time, persisted and sent through `SimpMessagingTemplate`; typed creation methods for `MENTION`, `QUOTE`, `LIKE`, `REPLY`, `FOLLOW` |
 | `NotificationEntity` | `notifications` table fields; several fields are `public`; Lombok `@Data`; `notificationTime` is `java.sql.Timestamp` |
 | `NotificationRepository` | `findByNotifiedUserIdOrderByNotificationTimeDesc`, `countByNotifiedUserIdAndNotificationStatus` |
-| `WebSocketConfig` | `@EnableWebSocketMessageBroker`, simple broker on `/user`, app destination prefix `/app`, user destination prefix `/user`, STOMP endpoint `/ws` with allowed origin `twitter.frontend-url`, JSON converter, `AuthenticationPrincipalArgumentResolver` |
+| `WebSocketConfig` | `@EnableWebSocketMessageBroker`, simple broker on `/user`, app destination prefix `/app`, user destination prefix `/user`, STOMP endpoint `/ws` with allowed origin `twitter.frontend-url`, custom `UserIdHandshakeHandler` (principal name is numeric `userId` from `AuthenticatedUser`), JSON converter, `AuthenticationPrincipalArgumentResolver` |
 
 ### posting.posts
 
@@ -433,10 +433,9 @@ sequenceDiagram
         CSvc->>NS: createFollowNotification(followeeId, followerId, null)
         NS->>DB: INSERT notification (type FOLLOW)
         CSvc-->>UI: saved connection
-    else unfollow (intended)
+    else unfollow
         UI->>CS: deleteConnectionByBothIds(followeeId, followerId)
-        CS->>CC: POST /connection/deleteConnectionEntityByFollowerAndFolloweeId
-        Note over CS,CC: Backend mapping is /connection/deleteConnectionByFollowerAndFolloweeId, so this returns 404
+        CS->>CC: POST /connection/deleteConnectionByFollowerAndFolloweeId
         CC->>CSvc: deleteConnectionByFollowerAndFolloweeId(followerId, followeeId)
         CSvc->>CR: findByFollowerIdAndFolloweeId
         CSvc->>CR: delete(entity)
@@ -476,8 +475,8 @@ sequenceDiagram
     FE->>FE: invalidateQueries(["user-notifications", userId])
 ```
 
-- WebSocket handshake (`/ws`) has no explicit HTTP handshake interceptor; the STOMP principal resolves from Spring Security's session-based authentication. `AuthenticationPrincipalArgumentResolver` is registered, but `UserPrincipal#getName()` is the **username**.
-- `convertAndSendToUser(userId-string, "/notification", ...)` targets the broker user destination keyed by principal name. Unless a custom `UserDestinationResolver` exists (none does), the numeric userId string does not match the username principal, so real-time delivery is likely not working. Persisted notifications still load through `GET /notifications/getAllNotificationsByUser`. Runtime delivery is **Unverified**.
+- WebSocket handshake (`/ws`) authenticates via Spring Security's session-based HTTP handshake. A custom `DefaultHandshakeHandler` sets the STOMP principal name to `String.valueOf(userId)` derived only from the authenticated `Authentication` principal implementing `AuthenticatedUser`; HTTP endpoints still see `UserPrincipal.getUsername()` as username.
+- `NotificationServiceImpl` sends with `convertAndSendToUser(String.valueOf(notifiedUserId), "/notification", ...)`; because the handshake principal name is now the same numeric `userId`, Spring's default user destination resolver maps it to the user's sessions. Persisted notifications still load through `GET /notifications/getAllNotificationsByUser`.
 - No STOMP inbound message security or destination authorization is configured; `spring-security-messaging` is present but unused.
 - REST surface allows any authenticated user to `POST /notifications/sendNotification` with an arbitrary `NotificationEntity`, mark any notification read (`markNotificationAsRead`), or delete any notification (`deleteNotification`); no ownership checks.
 - Notification pruning: `sql-scripts/make-notification-deleting-trigger.sql` defines `AFTER INSERT` trigger on `notifications` retaining all unread plus 20 read items by deleting oldest read rows, but its `DELETE` subquery orders by `created_at`, a column that does not exist (`notifications` has `notification_time`). Consequence: the trigger creation/execution fails in MySQL (**Unverified** exactly where failure occurs; the SQL is clearly invalid against the schema). The app itself never prunes notifications.
@@ -490,7 +489,7 @@ flowchart LR
     subgraph Frontend
         A["App.tsx useEffect\nwhen session.user exists"] --> B["connectSocket()\nWebSocket ws(s)://.../ws"]
         B --> C["Stomp.over(socket).connect({})"]
-        C --> D["subscribe /user/{userId}/notification"]
+        C --> D["subscribe /user/notification"]
         D --> E["onMessage: fetch trigger user, toast,\ninvalidate notifications query"]
     end
     subgraph Backend
@@ -502,7 +501,7 @@ flowchart LR
 
 - Config (`WebSocketConfig`): broker `/user`; application destination prefix `/app` (no `@MessageMapping` handlers exist in the backend); user prefix `/user`; endpoint `/ws` with allowed origin patterns set to `twitter.frontend-url`; SockJS commented out.
 - Frontend uses module-level `socketClient` and `notificationSubscription`; `App.tsx` opens a socket when a user is logged in, subscribes using the connected client, and calls `disconnectSocket()` on effect teardown. `disconnectSocket` clears handlers/state and closes raw sockets still `CONNECTING` instead of sending a STOMP disconnect; stale callbacks are ignored and subscriptions require `client.connected` and `WebSocket.OPEN` (fixes the StrictMode reload race).
-- Client subscription destination is `/user/${numericUserId}/notification`; server sends with user key from `String.valueOf(notifiedUserId)`. Principal name mismatch is the critical issue described above.
+- Client subscription destination is canonical `/user/notification` (resolved to the current session); server sends with user key `String.valueOf(notifiedUserId)`, which matches the handshake principal name.
 
 ## 11. Timeline generation and pagination
 

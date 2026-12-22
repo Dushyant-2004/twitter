@@ -5,10 +5,9 @@ import { ArrowLeft } from "lucide-react";
 import { useGetUserNotifications } from "@/api/query/NotificationQueries";
 import NotificationItem from "@components/NotificationItem";
 import type { NotificationEntity } from "@/types/Notifications/NotificationEntity";
-import { markNotificationAsRead } from "@/api/service/NotificationService";
 import { useRef, useEffect } from "react";
-import { queryClient } from "@/main";
 import ErrorMessage from "@components/ErrorMessage";
+import { markNotificationReadAndUpdateCaches } from "@/methods/NotificationMethods";
 
 export default function NotificationPage() {
     const { session } = useAuth();
@@ -29,16 +28,24 @@ export default function NotificationPage() {
     useEffect(() => {
         if (!userNotifications) return;
 
+        const unreadNotifications = new Map<number, NotificationEntity>();
+        userNotifications.forEach((notification: NotificationEntity) => {
+            if (notification.notificationStatus === "UNREAD") {
+                unreadNotifications.set(notification.notificationId, notification);
+            }
+        });
+
         const observer = new IntersectionObserver(
             (entries) => {
                 entries.forEach((entry) => {
                     const id = Number(entry.target.getAttribute("data-id"));
                     if (entry.isIntersecting) {
-                        if (!timeouts.current[id]) {
+                        if (!timeouts.current[id] && unreadNotifications.has(id)) {
                             timeouts.current[id] = setTimeout(async() => {
-                                await markNotificationAsRead(id);
-                                await queryClient.invalidateQueries({queryKey: ["user-notifications", userId]});
-                                await queryClient.invalidateQueries({queryKey: ["user-unread-notifications-count", userId]});
+                                const notification = unreadNotifications.get(id);
+                                if (notification) {
+                                    await markNotificationReadAndUpdateCaches(notification, userId);
+                                }
                             }, 3000);
                         }
                     } else {
@@ -59,8 +66,11 @@ export default function NotificationPage() {
         return () => {
             observer.disconnect();
             Object.values(timeouts.current).forEach(clearTimeout);
+            // Reset the registry too; otherwise notifications that were already
+            // scheduled stay "scheduled" and are never marked after a refetch.
+            timeouts.current = {};
         };
-    }, [userNotifications]);
+    }, [userNotifications, userId]);
 
 
     return (

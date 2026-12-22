@@ -86,7 +86,7 @@ Not implemented (or only partially wired):
 | Timeline / pagination | `POST`-free `GET /timeline/generate` in `TimelineController` → `PostService#getPostsForTimeline` | `useGetTimeline` infinite query, IntersectionObserver sentinel in `HomePage` |
 | Search | `GET /timeline/getSearchResult` combining user and post ID searches | `SearchPage`, `SearchField` |
 | Media | `MediaController` (`/media/uploadMedia`, `/media/deleteMedia`), Cloudinary config/service | `MediaService.ts`, Giphy dialogs, emoji dialog |
-| Real-time notifications | STOMP broker in `WebSocketConfig`; sends to `/user/{userId}/notification` | `SocketClient.tsx` connects on login and shows toasts + invalidates queries |
+| Real-time notifications | STOMP broker in `WebSocketConfig`; handshake principal name is numeric `userId`; server sends to `/user/{userId}/notification` | `SocketClient.tsx` connects on login, subscribes to canonical `/user/notification`, shows toasts + invalidates queries |
 
 ## 4. Backend architecture overview
 
@@ -116,7 +116,7 @@ Important details:
 - `ProtectedRoute` redirects unauthenticated users to `/auth`; `PublicRoute` redirects authenticated users to `/home`. Both rely on `AuthContext`.
 - `AuthContext` restores the session by calling `GET /user/me` with cookies on mount, then exposes `{ session: { user, isLoggedIn }, setSession, isLoading, setIsLoading }`.
 - Server state: TanStack Query hooks in `src/api/query/*`; API wrappers in `src/api/service/*`; all use `axios` with `withCredentials: true` and base URL `SPRING_BOOT_LOCALHOST = import.meta.env.VITE_SPRING_BOOT_APP`.
-- Real-time: `App.tsx` opens the socket when `session.user` exists via `connectSocket` from `src/socket/SocketClient.tsx`. The client uses native `WebSocket` to `${ws(s)://<backend>}/ws` + `Stomp.over`, subscribes to `/user/${userId}/notification`, shows toasts, and invalidates React Query keys `["user-notifications", userId]`.
+- Real-time: `App.tsx` opens the socket when `session.user` exists via `connectSocket` from `src/socket/SocketClient.tsx`. The client uses native `WebSocket` to `${ws(s)://<backend>}/ws` + `Stomp.over`, subscribes to canonical `/user/notification`, shows toasts, and invalidates React Query keys `["user-notifications", userId]`.
 - Sessions are cookie-based (`JSESSIONID`), not JWT. There is no axios interceptor for authentication or 401 handling.
 - Path aliases: `@`, `@api`, `@assets`, `@components`, `@constants`, `@context`, `@hooks`, `@methods`, `@pages`, `@socket`, `@styles`, `@types` (defined in `vite.config.ts` and `tsconfig.app.json`).
 - Build: `npm run build` runs `tsc -b && vite build`; lint via `eslint .`. No frontend test script or test library exists.
@@ -214,7 +214,7 @@ Root-level `docker build twitter.txt` is a plain text note with `docker build`/`
 - `NotificationController` (`/notifications`): `sendNotification`, `getAllNotificationsByUser`, `getUnreadNotificationsCount`, `markNotificationAsRead`, `deleteNotification`.
 - `NotificationServiceImpl`: builds notification entities, persists them, sends via `SimpMessagingTemplate.convertAndSendToUser(String.valueOf(notifiedUserId), "/notification", saved)`, provides typed factory methods for mention/quote/like/reply/follow notifications and bulk delete.
 - `NotificationEntity` (`notifications`, enums stored as strings, `notification_time` timestamp), `NotificationRepository`.
-- `WebSocketConfig`: STOMP endpoint `/ws` (SockJS commented out), simple broker `/user`, app prefix `/app`, user destination prefix `/user`, JSON message converter, principal argument resolver allowed origin `twitter.frontend-url`.
+- `WebSocketConfig`: STOMP endpoint `/ws` (SockJS commented out), custom `UserIdHandshakeHandler` exposes the authenticated user's numeric `userId` as handshake principal name, simple broker `/user`, app prefix `/app`, user destination prefix `/user`, JSON message converter, principal argument resolver, allowed origin `twitter.frontend-url`.
 
 ### timeline
 - `TimelineController` (`/timeline`): `generate` delegates to `PostService#getPostsForTimeline(page, size)`; `generateFollowSuggestions` calls `TimelineService#getFollowees` and passes the result to `UserService#getSuggestionsForFollowers`; `getSearchResult` returns `SearchResult(userIds, postIds)`.
@@ -256,7 +256,7 @@ No message broker (Kafka/RabbitMQ), Redis, email, or Feign clients are present. 
 
 - REST over HTTP(S): base URL from `VITE_SPRING_BOOT_APP`; every axios request passes `withCredentials: true` so the browser sends the `JSESSIONID` session cookie. Backend CORS allows credentials and exact origin from `twitter.frontend-url`.
 - Auth flow: no bearer tokens. On login, backend returns literal string `success`/`failure: ...`; frontend then fetches `GET /user/{username}` with the session cookie and stores the user in React context. On reload, `GET /user/me` restores the session. Logout calls Spring Security's `/auth/logout`.
-- Real-time: native WebSocket to `/ws` handled by STOMP (`stompjs`). No SockJS fallback (backend `.withSockJS()` is commented out). Subscriptions target `/user/{userId}/notification`.
+- Real-time: native WebSocket to `/ws` handled by STOMP (`stompjs`). No SockJS fallback (backend `.withSockJS()` is commented out). Client subscriptions target canonical `/user/notification`; server sends to numeric `userId` principal via `convertAndSendToUser(String.valueOf(notifiedUserId), "/notification", ...)`.
 - Frontend errors: many service wrappers catch and log errors or return partial values; there is no global 401 redirect/interceptor.
 
 ## 11. How to run and build
@@ -304,9 +304,8 @@ No message broker (Kafka/RabbitMQ), Redis, email, or Feign clients are present. 
 - **Client-controlled entities**: `/post/addPost` accepts a `PostEntity` body (only bean-validation annotations on `User` fields; `PostEntity` has no validation annotations except text length column), likes/bookmarks accept raw entities. Client-supplied `userId` and nested `likedPost` are trusted.
 - **`PostController#addPost` assumes `mediaList` is non-null** and iterates it; a JSON post without `mediaList` causes a `NullPointerException` (500) unless Jackson default keeps `new ArrayList<>()` (field default is initialized; verify unverified behavior with missing property).
 - **Modulith verification**: `ModularityTest` is present, but cross-module internal imports and the `authentication` ↔ `orchestration` dependency cycle are statically visible and likely make `verify()` fail. Confirm with `mvnw test` against the current build (this task did not execute tests).
-- **WebSocket principal mismatch**: STOMP user destination resolution uses the handshake principal name (username from `UserPrincipal`), while `NotificationServiceImpl` sends to `String.valueOf(notifiedUserId)`. Browser subscription uses numeric `userId`. Push delivery is therefore likely broken (**Unverified** at runtime; DB notifications continue to be stored and listed via REST).
+- **WebSocket handshake/message security unverified**: Notification push now uses the immutable numeric `userId` as the handshake principal name and canonical `/user/notification` client subscription (C-11 fixed); browser cookie handshake behavior and inbound STOMP authorization still need runtime/security verification (P-02).
 - **Frontend/backend contract mismatches**:
-  - Frontend `deleteConnectionByBothIds` posts to `/connection/deleteConnectionEntityByFollowerAndFolloweeId`, but backend endpoint is `/connection/deleteConnectionByFollowerAndFolloweeId` → unfollow returns 404.
   - Frontend `deleteMedia` sends `imageUrl` as request body, backend expects `@RequestParam imageUrl` → media deletion fails with missing parameter.
 - **Timeline is global**: `getPostsForTimeline` queries `findAllByOrderByCreatedAtDesc(pageable)` without filtering by follows or visibility. Pagination is zero-based page number and size (frontend sends size 5).
 - **N+1 / client fan-out**: timeline maps each post's lazy `mediaList`; `LikeServiceImpl#getLikedPostEntityByUserId` re-queries each post; `BookmarkController#getPostEntityBasedOnBookmarks` loops; frontend `PostCard` issues count queries per post and `SearchPage` fetches each user/post individually.
